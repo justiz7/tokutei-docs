@@ -349,10 +349,23 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       PAT.push([new RegExp('^第(\\d)[・、]第(\\d)'+c+'曜?日?$'),n[0]+' of weeks $1 and $2',n[1]+' minggu ke-$1 dan ke-$2','हप्ता $1 र $2 को '+n[2]]);
       PAT.push([new RegExp('^第(\\d)・(\\d)'+c+'曜?日?$'),n[0]+' of weeks $1 and $2',n[1]+' minggu ke-$1 dan ke-$2','हप्ता $1 र $2 को '+n[2]]); });
     Object.assign(GL,{'年末年始':['Year-end and New Year holidays','Libur akhir dan awal tahun','वर्षान्त तथा नयाँ वर्षको बिदा'],'夏季休暇':['Summer holidays','Libur musim panas','ग्रीष्मकालीन बिदा'],'お盆':['Obon holidays','Libur Obon','ओबोन बिदा'],'お盆休み':['Obon holidays','Libur Obon','ओबोन बिदा'],'ゴールデンウィーク':['Golden Week','Golden Week','गोल्डेन वीक'],'創立記念日':['Company founding anniversary','Hari ulang tahun perusahaan','कम्पनी स्थापना दिवस'],'会社カレンダーによる':['According to the company calendar','Sesuai kalender perusahaan','कम्पनीको क्यालेन्डर अनुसार']}); })();
+    /* 休日欄などの定型(会社指定日・カレンダー・祝日 等)。2026-11-30 追加。訳は Claude 作成・公的確認なし */
+    (function(){ const NH=['National holidays','Hari libur nasional Jepang','जापानको राष्ट्रिय बिदा'], CD=['Days designated by the company','Hari yang ditetapkan oleh perusahaan','कम्पनीले तोकेको दिन'];
+      Object.assign(GL,{'国民の祝日':NH,'祝日':NH,'祝祭日':NH,'国民の休日':NH,'GW':GL['ゴールデンウィーク'],'ＧＷ':GL['ゴールデンウィーク'],
+        '年間カレンダーによる':['According to the annual company calendar','Sesuai kalender tahunan perusahaan','कम्पनीको वार्षिक क्यालेन्डर अनुसार'],
+        'シフトによる':['According to the shift schedule','Sesuai jadwal shift','सिफ्ट तालिका अनुसार'],'シフト表による':['According to the shift schedule','Sesuai jadwal shift','सिफ्ट तालिका अनुसार'],
+        '会社休日':['Company holidays','Hari libur perusahaan','कम्पनी बिदा'],'臨時休業日':['Temporary closure days','Hari libur sementara perusahaan','अस्थायी बन्द दिन'],
+        '振替休日':['Substitute holidays','Hari libur pengganti','सट्टा बिदा'],'代休':['Compensatory days off','Libur kompensasi','क्षतिपूर्ति बिदा']});
+      PAT.push([/^(?:会社|当社)(?:が|の)?(?:指定|定め)(?:する|した|る|た|の)?休?日$/,CD[0],CD[1],CD[2]]);
+      PAT.push([/^その他(?:、|の)?(?:会社|当社)(?:が|の)?(?:指定|定め)(?:する|した|る|た|の)?休?日$/,'Other days designated by the company','Hari lain yang ditetapkan oleh perusahaan','कम्पनीले तोकेको अन्य दिन']);
+      PAT.push([/^(?:会社|当社)(?:の)?(?:年間)?カレンダー(?:に|で)(?:定める|定めた|指定する|指定した|記載の)休?日$/,'Days specified in the company calendar','Hari yang ditetapkan dalam kalender perusahaan','कम्पनीको क्यालेन्डरमा तोकिएको दिन']);
+      PAT.push([/^(?:会社|当社)(?:の)?(?:年間)?カレンダー(?:による|どおり|のとおり|通り)$/,'According to the company calendar','Sesuai kalender perusahaan','कम्पनीको क्यालेन्डर अनुसार']);
+      PAT.push([/^(?:会社|当社)(?:の)?(?:年間)?カレンダー$/,'Company calendar','Kalender perusahaan','कम्पनीको क्यालेन्डर']); })();
 
   const PHR=[ // 文の一部に入っても訳す定型句: [regex(g), en, id, ne]。前後の括弧ごと置き換える
    [/[(（]?\s*天候(?:等|など)?(?:によって|により|に応じて|次第で)(?:は)?(?:時間が|時刻が|日程が|休日が)?(?:変動|変更)(?:あり|する(?:ことがある|場合がある)?|します|することがあります|があります|の可能性あり)?\s*[)）]?/g,'subject to change depending on the weather','dapat berubah tergantung cuaca','मौसम अनुसार परिवर्तन हुन सक्छ']];
   const REC=[ // 前後に別の語がつく定型: $1 を再帰的に翻訳
+   [/^([^()]+)\(([^()]+)\)$/,'$1 ($2)','$1 ($2)','$1 ($2)'],   // 「会社指定日（年間カレンダーによる）」: 括弧の外と中をそれぞれ訳す
    [/^(.+)に備え付け(?:てある|ている)?$/,'Kept at $1','Tersedia di $1','$1 मा राखिएको'],
    [/^(.+)に掲示(?:している|してある)?$/,'Posted on $1','Dipasang di $1','$1 मा टाँसिएको'],
    [/^(.+)で(?:いつでも)?閲覧(?:可能|できる)$/,'Available for viewing at $1','Dapat dilihat di $1','$1 मा हेर्न सकिने'],
