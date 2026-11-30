@@ -495,11 +495,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
   function derive(d){
     d=Object.assign({},d);
-    { /* 時刻・時間の欄: 「時」の欄に「8:00」「8時30分」「８：００」などと入れた場合は、時と分に分ける(分の欄が空欄のときだけ分を使う) */
-      const z2h=s=>String(s).replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
-      ['ct_start','ct_end','ct_daily','ct_wk','ct_mo','ct_yr'].forEach(b=>{ const v=d[b+'_h']; if(v==null||v==='') return;
-        const m=/^\s*(\d{1,4})\s*(?:[:：.．]|時間?)\s*(\d{0,2})\s*(?:分)?\s*$/.exec(z2h(v)); if(!m) return;
-        d[b+'_h']=m[1]; if(m[2]!==''&&(d[b+'_m']==null||String(d[b+'_m']).trim()==='')) d[b+'_m']=m[2]; }); }
     ['org_addr','rso_addr','rso_off_addr','ct_wp_addr'].forEach(k=>['','_en','_ne'].forEach(x=>{ if(typeof d[k+x]==='string') d[k+x]=d[k+x].replace(/\s*[\r\n]+\s*/g,' ').trim(); }));
     // 外国語欄の補助: 役職・人名の訳
     const lgx=d.wk_lang||'en';
