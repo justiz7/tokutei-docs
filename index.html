@@ -124,7 +124,8 @@ else{er.textContent='パスワードが違います。';inp.select()}
 <div id="docs" style="margin-top:8px"></div><div id="warn"></div>
 <div id="roster"></div>
 <button class="pri" id="gen-zip">選択した書類をZIPで出力</button>
-<div class="row"><button class="sec" id="gen-each">個別にダウンロード</button></div>
+<div class="row"><button class="sec" id="gen-dir" hidden>フォルダを選んで保存(ZIPにしない)</button><button class="sec" id="gen-each">個別にダウンロード</button></div>
+<div id="dllist"></div>
 <h2 style="margin-top:18px">マスタ記入用紙(Excel)</h2>
 <p class="note" style="margin:0 0 6px">アプリのマスタ項目すべて(全書類分)の記入用紙です。書類・項目が増えると用紙の項目も増えます。記入後に取り込むと、マスタへ自動で入力されます。</p>
 <div class="row" style="margin-top:6px"><button class="sec" id="mkin">記入用紙を作成</button>
@@ -2278,7 +2279,7 @@ function renderRosterUI(lang){
   const p=document.createElement('p'); p.className='note';
   if(!w||!w.link){ p.textContent='外国人に所属機関を設定すると、同じ所属機関の外国人を選べます(複数人を同時に申請する場合)。'; h.appendChild(p); box.appendChild(h); return; }
   const md=merged(), dOn=id=>{ const x=DOCS.find(y=>y.id===id); return !!x&&!!templateFor(id,lang)&&docOnF(x,md); }, spOn=dOn('support'), plOn=dOn('pledge'), supOn=spOn||plOn;
-  p.textContent='いま選択中の外国人('+(w.data.wk_name||'未入力')+')と同時に申請する、同じ所属機関の外国人を選んでください。選んだ人は、申請人名簿(Excel。第1表の項番1「申請人名簿」が「有」になります)・提出書類一覧表(1人1部)'+(dOn('hcdecl')?'・受診者の申告書(1人1枚)':'')+'に入ります。'+(spOn?'1号支援計画書は、書類の言語('+LANGS[lang]+')が同じ人だけを名簿方式(Ⅰ欄は「別紙の名簿のとおり」、名簿を別ファイルで出力)にします(様式の注により、支援内容が同一で同時に申請する場合に限ります)。計画書のそのほかの内容は選択中の外国人の入力で作成されます。':'')+(plOn?'登録支援機関誓約書は日本語のみの様式のため、言語を問わず選んだ全員を名簿方式(氏名などは「別紙のとおり」、名簿を別ファイルで出力)にします。':'')+'雇用契約書・雇用条件書などの個別の書類は、選択中の1名分のみです(各人を選んで出力してください)。';
+  p.textContent='いま選択中の外国人('+(w.data.wk_name||'未入力')+')と同時に申請する、同じ所属機関の外国人を選んでください。選んだ人は、申請人名簿(Excel。第1表の項番1「申請人名簿」が「有」になります)・提出書類一覧表(1人1部)'+(dOn('hcdecl')?'・受診者の申告書(1人1枚)':'')+'に入ります。'+(spOn?'1号支援計画書は、書類の言語('+LANGS[lang]+')が同じ人だけを名簿方式(Ⅰ欄は「別紙の名簿のとおり」、名簿を別ファイルで出力)にします(様式の注により、支援内容が同一で同時に申請する場合に限ります)。計画書のそのほかの内容は選択中の外国人の入力で作成されます。':'')+(plOn?'登録支援機関誓約書は日本語のみの様式のため、言語を問わず選んだ全員を名簿方式(氏名などは「別紙のとおり」、名簿を別ファイルで出力)にします。':'')+'雇用契約書・雇用条件書・賃金の支払などの個別の書類は、選んだ全員の分を1人ずつ(各人の言語で)出力します。';
   h.appendChild(p);
   if(!c.length){ const q=document.createElement('p'); q.className='note'; q.textContent='(同じ所属機関のほかの外国人はいません。外国人ごとに「所属機関」を設定してください)'; h.appendChild(q); }
   const lg0=wLang(w);
@@ -2300,7 +2301,7 @@ function renderRosterUI(lang){
     flt(); }
   const n=rosterList().length, ns=supRoster().length, st=document.createElement('p'); st.className='note';
   if(n>1){ const oth=rosterList().filter(x=>wLang(x)!==lg0).map(x=>x.data.wk_name||'(未入力)');
-    st.innerHTML='<b>同時申請: '+n+'名</b>(申請人名簿を出力)'+(spOn?'<br>支援計画書: '+(ns>1?'<b>名簿方式 '+ns+'名</b>(「別紙の名簿のとおり」、名簿を同時に出力)':'名簿方式なし(同じ言語の人がいないため、1名分の通常の書類)')+(oth.length?'<br><span class="warn">書類の言語が異なる人('+oth.map(x=>String(x).replace(/</g,'&lt;')).join('、')+')の支援計画書は含めていません。その人を選んで別に出力してください。</span>':''):'')+(plOn?'<br>登録支援機関誓約書: <b>名簿方式 '+n+'名</b>(言語を問わず全員。名簿を同時に出力)':''); }
+    st.innerHTML='<b>同時申請: '+n+'名</b>(申請人名簿を出力。雇用契約書・雇用条件書などは'+n+'名分を1人ずつ出力)'+(spOn?'<br>支援計画書: '+(ns>1?'<b>名簿方式 '+ns+'名</b>(「別紙の名簿のとおり」、名簿を同時に出力)':'名簿方式なし(同じ言語の人がいないため、1名分の通常の書類)')+(oth.length?'<br>書類の言語が異なる人('+oth.map(x=>String(x).replace(/</g,'&lt;')).join('、')+')の支援計画書は、言語ごとに別ファイルで出力します(同じ言語が2名以上なら名簿方式)。':''):'')+(plOn?'<br>登録支援機関誓約書: <b>名簿方式 '+n+'名</b>(言語を問わず全員。名簿を同時に出力)':''); }
   else st.innerHTML='同時申請なし(1名分を出力)';
   h.appendChild(st);
   box.appendChild(h); }
@@ -2463,10 +2464,24 @@ function b64(s){const bin=atob(s);const u=new Uint8Array(bin.length);for(let i=0
 function fnSafe(n){ const t=String(n||'').normalize('NFC').trim().replace(/[^\p{L}\p{M}\p{N}\-]+/gu,'_').replace(/^_+|_+$/g,''); return t||'worker'; }
 function uniqNames(out){ const seen=new Set(); out.forEach(o=>{ let nm=o.name; if(seen.has(nm)){ const i=nm.lastIndexOf('.'); let k=2; while(seen.has(nm.slice(0,i)+'_'+k+nm.slice(i))) k++; nm=nm.slice(0,i)+'_'+k+nm.slice(i); } seen.add(nm); o.name=nm; }); return out; }
 async function gen(asZip){
+  /* 'dir' = フォルダを選んで1ファイルずつ保存(ZIPにしない)。ブラウザの「複数ファイルのダウンロード」の制限を受けない。フォルダ選択はボタンを押した直後に行う(後だとブラウザが拒否するため) */
+  let dir=null; if(asZip==='dir'){ try{ dir=await window.showDirectoryPicker({id:'tokutei-out',mode:'readwrite'}); }catch(e){ if(e&&e.name==='AbortError') return; alert('フォルダを開けませんでした: '+(e&&e.message||e)); return; } asZip=false; }
   if(allRecs().some(([k,r])=>r._dirty)) await flush();
   const d=merged(), lang=d.wk_lang||'en'; const safe=fnSafe(d.wk_name);
   const out=[]; const rs=rosterList(), ros=rs.length>1, srs=supRoster(), sros=srs.length>1;   /* rs=同時に申請する全員、srs=そのうち書類の言語が同じ人(支援計画書の名簿。誓約書は docRoster で全員) */
   for(const doc of DOCS){ const t=templateFor(doc.id,lang); if(!t||!(docOnF(doc,d)||(doc.each&&ros&&sel[doc.id]!==false&&rs.some(x=>docUse(doc,mergedFor(x)).ok)))) continue;   /* 1人1枚の書類は、同時申請者のだれかに必要なら出力 */
+    /* 同時申請(2名以上)の1人ずつの書類(雇用契約書・雇用条件書・賃金の支払・雇用の経緯など): 選んだ全員の分を、各人の言語で出力 */
+    if(ros&&!doc.roster){ for(const x of rs){ const m=mergedFor(x), lg=m.wk_lang||lang, t2=templateFor(doc.id,lg); if(!t2||!docUse(doc,m).ok) continue;
+        out.push({name:fnSafe(m.wk_name)+'_'+doc.id+'_'+lg+'.docx',bytes:await Fill.render(JSZip,b64(t2),m)}); } continue; }
+    /* 支援計画書(名簿方式は同じ言語の人だけ): 選択中の人と言語が異なる人は、言語ごとにまとめて別に出力(2名以上なら名簿方式、1名なら通常) */
+    if(ros&&doc.roster&&!doc.anyLang){ const lg0=wLang(curW()), grp={};
+      rs.forEach(x=>{ const lg=wLang(x); if(lg!==lg0) (grp[lg]=grp[lg]||[]).push(x); });
+      for(const lg of Object.keys(grp)){ const g=grp[lg], b0=mergedFor(g[0]), t2=templateFor(doc.id,lg); if(!t2||!docUse(doc,b0).ok) continue;
+        let gd=b0; if(g.length>1){ const ivs=new Set(g.map(x=>x.data.wk_iv||'')); gd=Object.assign({},b0,{roster_n:g.length,wk_iv:ivs.size===1?[...ivs][0]:''}); }
+        const sf=fnSafe(b0.wk_name);
+        out.push({name:sf+'_'+doc.id+'_'+lg+(g.length>1?'_roster'+g.length:'')+'.docx',bytes:await Fill.render(JSZip,b64(t2),gd)});
+        if(g.length>1&&templateFor('roster',lg)){ const rows=g.map((x,i)=>rosterRow(i,x,lg));
+          out.push({name:sf+'_'+doc.id+'_roster_list_'+lg+'.docx',bytes:await Fill.render(JSZip,b64(templateFor('roster',lg)),Object.assign({},b0,{roster_title:doc.roster}),rows)}); } } }
     let dd=d; const drs=docRoster(doc), dros=drs.length>1;   /* 名簿方式の対象: 支援計画書=同じ言語の人、誓約書=全員 */
     if(dros&&doc.roster){ const ivs=new Set(drs.map(x=>x.data.wk_iv||'')); dd=Object.assign({},d,{roster_n:drs.length,wk_iv:ivs.size===1?[...ivs][0]:''}); }
     if(doc.each&&ros){ for(const x of rs){ const m=mergedFor(x), lg=m.wk_lang||lang, t2=templateFor(doc.id,lg)||t, sf=fnSafe(m.wk_name); if(!docUse(doc,m).ok) continue; out.push({name:sf+'_'+doc.id+'_'+lg+'.docx',bytes:await Fill.render(JSZip,b64(t2),m)}); } continue; }   /* 受診者の申告書: 同時申請でも1人1枚(各人の言語) */
@@ -2489,8 +2504,18 @@ async function gen(asZip){
   if(!out.length){alert('出力できる書類がありません');return;}
   uniqNames(out);   /* 同じ名前のファイルがあれば _2, _3 を付ける(ZIP 内での上書きを防ぐ) */
   if(asZip&&out.length>1){ const z=new JSZip(); out.forEach(o=>z.file(o.name,o.bytes)); const zb=await z.generateAsync({type:'uint8array'}); const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([zb],{type:'application/zip'})); a.download=safe+'_documents.zip'; document.body.appendChild(a); a.click(); setTimeout(()=>a.remove(),1500); }
-  else out.forEach((o,i)=>setTimeout(()=>dl(o.name,o.bytes),i*400));
+  else if(dir){ const ng=[]; for(const o of out){ try{ const fh=await dir.getFileHandle(o.name,{create:true}); const w=await fh.createWritable(); await w.write(o.bytes); await w.close(); }catch(e){ ng.push(o.name); } }
+    showDlList(out,'フォルダ「'+dir.name+'」に '+(out.length-ng.length)+' ファイルを保存しました'+(ng.length?'(保存できなかったファイル '+ng.length+' 件: 下の一覧から個別に保存してください)':'')+'。同じ名前のファイルがあった場合は上書きしています。',ng); }
+  else { out.forEach((o,i)=>setTimeout(()=>dl(o.name,o.bytes),i*400));
+    showDlList(out,out.length+' ファイルをダウンロードしています。ブラウザが2つ目以降を止めた場合(アドレスバー右端の表示)は、許可するか、下の一覧のファイル名を押して保存してください。'); }
 }
+/* 出力したファイルの一覧(人ごと)。ファイル名を押すとそのファイルだけ保存できる(個別ダウンロードでブラウザに止められた分の救済) */
+let DLURLS=[];
+function showDlList(out,msg,ng){ const box=$('#dllist'); if(!box) return; DLURLS.forEach(u=>URL.revokeObjectURL(u)); DLURLS=[]; box.innerHTML='';
+  const p=document.createElement('p'); p.className='note'; p.textContent=msg; box.appendChild(p);
+  const ul=document.createElement('ul'); ul.style.cssText='margin:4px 0 10px;padding-left:18px;max-height:260px;overflow:auto;font-size:13px';
+  out.forEach(o=>{ const li=document.createElement('li'); const a=document.createElement('a'); const u=URL.createObjectURL(new Blob([o.bytes])); DLURLS.push(u); a.href=u; a.download=o.name; a.textContent=o.name; if(ng&&ng.includes(o.name)) li.style.color='#b00'; li.appendChild(a); ul.appendChild(li); });
+  box.appendChild(ul); }
 /* 旧版: 登録支援機関の支援担当者(sp_e_name)は所属機関に入力していた → 紐づく登録支援機関へ移す(登録支援機関側が空欄の場合のみ) */
 function migrateSpE(){ Object.values(S.orgs).forEach(o=>{ const r=o.link&&S.rsos[o.link]; if(!r) return; const ks=['sp_e_name','sp_e_name_en','sp_e_name_ne']; if(!ks.some(k=>!emptyV(o.data[k]))) return;
     if(ks.every(k=>emptyV(r.data['rs_'+k.slice(3)]))){ ks.forEach(k=>{ if(!emptyV(o.data[k])) r.data['rs_'+k.slice(3)]=o.data[k]; }); touch('rso',r); }
@@ -2826,7 +2851,7 @@ async function startup(){
 }
 function init(){
   startup();
-  $('#gen-zip').onclick=()=>gen(true); $('#gen-each').onclick=()=>gen(false);
+  $('#gen-zip').onclick=()=>gen(true); $('#gen-each').onclick=()=>gen(false); { const gd=$('#gen-dir'); if(gd){ gd.hidden=!window.showDirectoryPicker; gd.onclick=()=>gen('dir'); } }
   $('#exp').onclick=exportAll; { const sb=$('#shr'); if(sb){ if(canShareFile()){ sb.hidden=false; sb.onclick=shareAll; } } } showBk();
   $('#mkin').onclick=showMaker; $('#inf').onchange=e=>{ const f=e.target.files[0]; if(f) importIntake(f); e.target.value=''; };
   $('#imp').onchange=e=>{ const f=e.target.files[0]; if(!f)return; const r=new FileReader(); r.onload=()=>{ try{ const jj=JSON.parse(r.result); if(jj&&jj.v===2) showImport(jj); else { importAll(jj); renderAll(); } }catch(err){alert('読み込めませんでした: '+err.message);} e.target.value=''; }; r.readAsText(f); };
