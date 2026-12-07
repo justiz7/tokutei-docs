@@ -2408,16 +2408,15 @@ const IMX=(function(){
      変えるのは入力シート2枚(共通・区分V)の、書き込む行のセルの値と A 列の計算結果(行番号)だけ。セルの書式番号(s)はそのまま、
      列幅・結合・入力規則・保護・マクロ・他のシートは原本のまま(他の部品はそのまま書き戻す)。既に入力がある行の下に追記する。 */
   async function fillTemplate(bytes,workers,typ){
-    const z=await JSZip.loadAsync(bytes,{createFolders:false}); const DP=new DOMParser();
+    let z; try{ z=await JSZip.loadAsync(bytes,{createFolders:false}); }catch(e){ throw new Error('Excel ファイル(.xlsm)として開けません(パスワード付きのファイルや .xls 形式は使えません)'); }
     const rd=async p=>{ const f=z.file(p); return f?await f.async('string'):null; };
-    const wb=await rd('xl/workbook.xml'), rel=await rd('xl/_rels/workbook.xml.rels'); if(!wb||!rel) throw new Error('Excel ファイル(.xlsm)ではありません');
-    const tgt={}; for(const m of wb.matchAll(/<sheet [^>]*?name="([^"]+)"[^>]*?r:id="(rId\d+)"/g)){ const t=new RegExp('<Relationship [^>]*Id="'+m[2]+'"[^>]*Target="([^"]+)"').exec(rel)||new RegExp('<Relationship [^>]*Target="([^"]+)"[^>]*Id="'+m[2]+'"').exec(rel); if(t) tgt[m[1]]=t[1].replace(/^\/?(xl\/)?/,'xl/'); }
-    const has=Object.keys(TY).find(t=>tgt['申請情報入力('+TY[t].n+')']);
-    if(!has) throw new Error('入管の一括申請用テンプレート(申請情報入力のシートがあるファイル)ではありません');
+    const B=await openBook(z); const tgt=n=>{ const x=B.find(n); return x&&x.path; };
+    const has=Object.keys(TY).find(t=>tgt('申請情報入力('+TY[t].n+')'));
+    if(!has) throw new Error('入管の一括申請用テンプレート(申請情報入力のシートがあるファイル)ではありません。このファイルのシート: '+sheetList(B));
     if(typ&&has!==typ) throw new Error('このテンプレートは「'+TY[has].n+'」用です。書き出し欄の申請の種類を「'+({renew:'更新',coe:'認定',chg:'変更'}[has])+'」にするか、'+TY[typ].n+'用のテンプレートを選んでください');
     typ=has; const T=TY[typ]; const R=build(workers,typ);
-    const sstX=await rd('xl/sharedStrings.xml'); const sst=sstX?[...DP.parseFromString(sstX,'application/xml').getElementsByTagName('si')].map(si=>[...si.getElementsByTagName('t')].map(t=>t.textContent).join('')):[];
-    const paths=[tgt['申請情報入力('+T.n+')'],tgt['申請情報入力(区分V)']]; const xml=[]; for(const p of paths){ const x=await rd(p); if(!x) throw new Error('シートが読めません: '+p); xml.push(x); }
+    const sst=B.sst;
+    const paths=[tgt('申請情報入力('+T.n+')'),tgt('申請情報入力(区分V)')]; const xml=[]; for(const p of paths){ const x=await rd(p); if(!x) throw new Error('シートが読めません: '+p); xml.push(x); }
     const cellRe=/<c r="([A-Z]+)(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
     const blank=(attrs,inner)=>{ if(!inner) return true; if(/<f>/.test(inner)) return false; const v=/<v>([\s\S]*?)<\/v>/.exec(inner); const is=/<is>([\s\S]*?)<\/is>/.exec(inner);
       if(is) return !is[1].replace(/<[^>]+>/g,'').trim(); if(!v) return true; if(/t="s"/.test(attrs)) return !String(sst[+v[1]]||'').trim(); return v[1]===''; };
@@ -2500,6 +2499,27 @@ function renderImx(){
    または本ツールの書き出しファイル(「共通」「区分V」シート)を読み、マスタの「空欄の項目だけ」を埋める。入力済みの項目は上書きしない。
    外国人の照合は 氏名(大文字小文字・空白を無視)+生年月日(どちらかが空欄なら氏名のみ)。マスタにいない人は新規作成。
    機関・登録支援機関も空欄の項目だけ埋める(機関は外国人の所属機関→名称の順で照合、無ければ新規作成)。共通シートと区分Vシートは同じ行が同じ人。 */
+/* ブックの中身(シート名→シートのファイル、共有文字列)を読む。読み込み・書き込みで共通(2026-12-07)。
+     Excel・LibreOffice・Strict 形式など保存元による違い(名前空間の接頭辞、関係の名前空間、ブックの場所)と、
+     シート名の表記の揺れ(全角・半角の括弧、空白)を吸収する。共有文字列のふりがな(rPh)は値に含めない。 */
+  const SNK=n=>String(n||'').normalize('NFKC').replace(/[\s　]+/g,'');
+  const kids=(el,ln)=>[...el.childNodes].filter(n=>n.nodeType===1&&n.localName===ln);
+  const allLn=(doc,ln)=>[...doc.getElementsByTagNameNS('*',ln)];
+  async function openBook(z){
+    const DP=new DOMParser(); const rdx=async p=>{ const f=z.file(p); return f?DP.parseFromString(await f.async('string'),'application/xml'):null; };
+    let wbPath='xl/workbook.xml'; const root=await rdx('_rels/.rels');
+    if(root){ const r=allLn(root,'Relationship').find(r=>/officeDocument$/.test(r.getAttribute('Type')||'')); if(r) wbPath=r.getAttribute('Target').replace(/^\//,''); }
+    const dir=wbPath.replace(/[^\/]*$/,''), relPath=dir+'_rels/'+wbPath.slice(dir.length)+'.rels';
+    const wb=await rdx(wbPath), rel=await rdx(relPath); if(!wb||!rel) throw new Error('Excel ファイル(.xlsm/.xlsx)ではありません(ブックの情報が見つかりません)');
+    const rels={}; allLn(rel,'Relationship').forEach(r=>{ rels[r.getAttribute('Id')]=r.getAttribute('Target'); });
+    const res=t=>{ if(!t) return null; if(t.startsWith('/')) return t.slice(1); const parts=(dir+t).split('/'), out=[]; parts.forEach(p=>{ if(p==='..') out.pop(); else if(p!=='.') out.push(p); }); return out.join('/'); };
+    const sheets=allLn(wb,'sheet').map(e=>{ const a=[...e.attributes].find(a=>a.localName==='id'&&/relationships/.test(a.namespaceURI||'')); return {name:e.getAttribute('name'),key:SNK(e.getAttribute('name')),path:res(a&&rels[a.value])}; });
+    let sst=[]; const sr=Object.entries(rels).find(([id,t])=>/sharedStrings\.xml$/i.test(t)); const sd=await rdx(sr?res(sr[1]):dir+'sharedStrings.xml');
+    if(sd) sst=allLn(sd,'si').map(si=>{ const t=kids(si,'t'); if(t.length) return t.map(x=>x.textContent).join(''); return kids(si,'r').map(r=>kids(r,'t').map(x=>x.textContent).join('')).join(''); });
+    const find=name=>sheets.find(x=>x.key===SNK(name))||null;
+    return {sheets,sst,find,rdx};
+  }
+  const sheetList=B=>B.sheets.map(x=>'「'+x.name+'」').slice(0,12).join('、')+(B.sheets.length>12?' ほか'+(B.sheets.length-12)+'枚':'');
 const IMI=(function(){
   const IM=window.IMMI, NF=s=>String(s==null?'':s).normalize('NFKC').trim();
   /* テンプレート(更新・認定・変更)と本ツールの書き出しファイルのシート名 → 申請の種類 */
@@ -2507,23 +2527,21 @@ const IMI=(function(){
     ['renew','共通','区分V'],['coe','共通_認定','区分V_認定'],['chg','共通_変更','区分V_変更']];
   const RNS='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   async function readBook(bytes){
-    let z; try{ z=await JSZip.loadAsync(bytes); }catch(e){ throw new Error('Excel ファイル(.xlsm/.xlsx)として開けません'); }
-    const DP=new DOMParser(); const xml=async p=>{ const f=z.file(p); return f?DP.parseFromString(await f.async('string'),'application/xml'):null; };
-    const wb=await xml('xl/workbook.xml'), rel=await xml('xl/_rels/workbook.xml.rels'); if(!wb||!rel) throw new Error('Excel ファイル(.xlsm/.xlsx)ではありません');
-    const rels={}; [...rel.getElementsByTagName('Relationship')].forEach(r=>{ rels[r.getAttribute('Id')]=r.getAttribute('Target'); });
-    const ssd=await xml('xl/sharedStrings.xml'); const ss=ssd?[...ssd.getElementsByTagName('si')].map(si=>[...si.getElementsByTagName('t')].map(t=>t.textContent).join('')):[];
-    const sh={}; [...wb.getElementsByTagName('sheet')].forEach(s=>{ sh[s.getAttribute('name')]=rels[s.getAttribute('r:id')||s.getAttributeNS(RNS,'id')]; });
-    async function rows(name){ let t=sh[name]; if(!t) return null; t=t.replace(/^\/?(xl\/)?/,'xl/'); const d=await xml(t); if(!d) return null; const out={};
-      [...d.getElementsByTagName('c')].forEach(c=>{ const m=/^([A-Z]+)(\d+)$/.exec(c.getAttribute('r')||''); if(!m||m[1]==='A'||+m[2]<8) return; const ty=c.getAttribute('t'); let v='';
-        if(ty==='s'){ const x=c.getElementsByTagName('v')[0]; v=x?(ss[+x.textContent]||''):''; }
-        else if(ty==='inlineStr'){ v=[...c.getElementsByTagName('t')].map(t=>t.textContent).join(''); }
-        else { const x=c.getElementsByTagName('v')[0]; v=x?x.textContent:''; }
+    let z; try{ z=await JSZip.loadAsync(bytes); }catch(e){ throw new Error('Excel ファイル(.xlsm/.xlsx)として開けません(パスワード付きのファイルや .xls 形式は読めません)'); }
+    const B=await openBook(z), ss=B.sst;
+    async function rows(name){ const sh=B.find(name); if(!sh||!sh.path) return null; const d=await B.rdx(sh.path); if(!d) return null; const out={};
+      allLn(d,'c').forEach(c=>{ const m=/^([A-Z]+)(\d+)$/.exec(c.getAttribute('r')||''); if(!m||m[1]==='A'||+m[2]<8) return; const ty=c.getAttribute('t'); let v='';
+        const vv=kids(c,'v')[0];
+        if(ty==='s'){ v=vv?(ss[+vv.textContent]||''):''; }
+        else if(ty==='inlineStr'){ const is=kids(c,'is')[0]; v=is?(kids(is,'t').map(t=>t.textContent).join('')||kids(is,'r').map(r=>kids(r,'t').map(t=>t.textContent).join('')).join('')):''; }
+        else { v=vv?vv.textContent:''; }
         v=String(v).trim(); if(v==='') return; (out[+m[2]]=out[+m[2]]||{})[m[1]]={v,num:!ty||ty==='n'}; });
       return out; }
-    const R={};
-    for(const [t,a,b] of SHT){ const r=await rows(a); if(!r) continue; R.typ=t; R.c=r; R.cn=a; const rv=await rows(b); if(rv){ R.v=rv; R.vn=b; } break; }
+    const R={sheets:sheetList(B)};
+    for(const [t,a,b] of SHT){ const r=await rows(a); if(!r) continue; R.typ=t; R.c=r; R.cn=B.find(a).name; const rv=await rows(b); if(rv){ R.v=rv; R.vn=B.find(b).name; } break; }
     return R;
   }
+
   /* 項目の持ち主(外国人/機関/登録支援機関)と表示名 */
   let OWN=null, LAB=null, OPT=null;
   function owners(){ if(OWN) return; OWN={}; LAB={}; OPT={}; SCHEMA.forEach(g=>g.fields.forEach(f=>{ OWN[f.k]=g.scope==='org'?((g.id==='rso'||g.src==='rso')?'rso':'org'):'wk'; LAB[f.k]=f.l; if(Array.isArray(f.o)) OPT[f.k]=Object.fromEntries(f.o.filter(o=>Array.isArray(o)).map(o=>[o[0],o[1]])); })); OPT.wk_lang=window.LANGS||{}; }
@@ -2564,7 +2582,7 @@ const IMI=(function(){
     return {fill,keep}; }
   async function plan(bytes){
     owners(); const R=await readBook(bytes);
-    if(!R.c) throw new Error('申請情報入力のシート(在留期間更新許可申請・在留資格認定証明書交付申請・在留資格変更許可申請のいずれか)がありません。一括申請用テンプレート(または本ツールの書き出しファイル)を選んでください');
+    if(!R.c) throw new Error('申請情報入力のシート(在留期間更新許可申請・在留資格認定証明書交付申請・在留資格変更許可申請のいずれか)がありません。一括申請用テンプレート(または本ツールの書き出しファイル)を選んでください。このファイルのシート: '+(R.sheets||'なし'));
     const P={workers:[],orgs:[],rsos:[],notes:[],typ:R.typ,src:R.cn+(R.v?'・'+R.vn:'')};
     if(!R.v) P.notes.push('区分V のシートが無いため、共通シートの項目だけを読み込みます。');
     const nums=[...new Set(Object.keys(R.c).concat(Object.keys(R.v||{})))].map(Number).sort((a,b)=>a-b);
