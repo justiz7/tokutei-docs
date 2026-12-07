@@ -134,6 +134,8 @@ else{er.textContent='パスワードが違います。';inp.select()}
 <p class="note" style="margin:0 0 6px"><a href="https://claude.ai/code/artifact/2a6ff7a2-e089-4983-92a5-42cc40f97b6c" target="_blank" rel="noopener">操作マニュアルを開く</a>(Claude のページが開きます。閲覧には、共有された Claude アカウントでのログインが必要です)</p>
 <p class="note" style="margin:0 0 6px">在留申請オンラインシステムの「一括申請用テンプレート(更新シート)」に貼り付けるExcelです。機関を選び、書き出す外国人にチェックを入れてください。入力漏れは「入力漏れ」シートに出ます。</p>
 <div id="imx-box"></div>
+<div class="row" style="margin-top:6px"><label class="sec" style="display:inline-block;cursor:pointer;padding:7px 10px;border:1px solid var(--line);border-radius:8px">一括申請テンプレートを読み込む(マスタの空欄だけ反映)<input id="imxin" type="file" accept=".xlsm,.xlsx" hidden></label></div>
+<p class="note" style="margin:4px 0 0">入力済みの一括申請テンプレート(.xlsm)を選ぶと、マスタで空欄の項目だけを埋めます(入力済みの項目は上書きしません)。外国人は氏名+生年月日で照合し、マスタにいない人は新規に登録します。反映前に確認画面が出ます。</p>
 <p class="note" id="imx-msg" style="margin:6px 0 0"></p>
 <h2 style="margin-top:18px">バックアップ(端末間の受け渡し)</h2>
 <p class="note" id="lastbk" style="margin:0 0 6px"></p>
@@ -2450,6 +2452,157 @@ function renderImx(){
   go.onclick=()=>immiExport(imxChosen());
   listRender();
 }
+/* ---------- 入管オンライン一括申請テンプレート(更新シート)の読み込み(2026-12-07) ----------
+   入管の一括申請用テンプレート(.xlsm。「申請情報入力(在留期間更新許可申請)」と「申請情報入力(区分V)」の8行目以降)、
+   または本ツールの書き出しファイル(「共通」「区分V」シート)を読み、マスタの「空欄の項目だけ」を埋める。入力済みの項目は上書きしない。
+   外国人の照合は 氏名(大文字小文字・空白を無視)+生年月日(どちらかが空欄なら氏名のみ)。マスタにいない人は新規作成。
+   機関・登録支援機関も空欄の項目だけ埋める(機関は外国人の所属機関→名称の順で照合、無ければ新規作成)。共通シートと区分Vシートは同じ行が同じ人。 */
+const IMI=(function(){
+  const IM=window.IMMI, NF=s=>String(s==null?'':s).normalize('NFKC').trim();
+  const SHN={c:['申請情報入力(在留期間更新許可申請)','共通'],v:['申請情報入力(区分V)','区分V']};
+  const RNS='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  async function readBook(bytes){
+    let z; try{ z=await JSZip.loadAsync(bytes); }catch(e){ throw new Error('Excel ファイル(.xlsm/.xlsx)として開けません'); }
+    const DP=new DOMParser(); const xml=async p=>{ const f=z.file(p); return f?DP.parseFromString(await f.async('string'),'application/xml'):null; };
+    const wb=await xml('xl/workbook.xml'), rel=await xml('xl/_rels/workbook.xml.rels'); if(!wb||!rel) throw new Error('Excel ファイル(.xlsm/.xlsx)ではありません');
+    const rels={}; [...rel.getElementsByTagName('Relationship')].forEach(r=>{ rels[r.getAttribute('Id')]=r.getAttribute('Target'); });
+    const ssd=await xml('xl/sharedStrings.xml'); const ss=ssd?[...ssd.getElementsByTagName('si')].map(si=>[...si.getElementsByTagName('t')].map(t=>t.textContent).join('')):[];
+    const sh={}; [...wb.getElementsByTagName('sheet')].forEach(s=>{ sh[s.getAttribute('name')]=rels[s.getAttribute('r:id')||s.getAttributeNS(RNS,'id')]; });
+    async function rows(name){ let t=sh[name]; if(!t) return null; t=t.replace(/^\/?(xl\/)?/,'xl/'); const d=await xml(t); if(!d) return null; const out={};
+      [...d.getElementsByTagName('c')].forEach(c=>{ const m=/^([A-Z]+)(\d+)$/.exec(c.getAttribute('r')||''); if(!m||m[1]==='A'||+m[2]<8) return; const ty=c.getAttribute('t'); let v='';
+        if(ty==='s'){ const x=c.getElementsByTagName('v')[0]; v=x?(ss[+x.textContent]||''):''; }
+        else if(ty==='inlineStr'){ v=[...c.getElementsByTagName('t')].map(t=>t.textContent).join(''); }
+        else { const x=c.getElementsByTagName('v')[0]; v=x?x.textContent:''; }
+        v=String(v).trim(); if(v==='') return; (out[+m[2]]=out[+m[2]]||{})[m[1]]={v,num:!ty||ty==='n'}; });
+      return out; }
+    const R={};
+    for(const k of ['c','v']) for(const n of SHN[k]){ const r=await rows(n); if(r){ R[k]=r; R[k+'n']=n; break; } }
+    return R;
+  }
+  /* 項目の持ち主(外国人/機関/登録支援機関)と表示名 */
+  let OWN=null, LAB=null, OPT=null;
+  function owners(){ if(OWN) return; OWN={}; LAB={}; OPT={}; SCHEMA.forEach(g=>g.fields.forEach(f=>{ OWN[f.k]=g.scope==='org'?((g.id==='rso'||g.src==='rso')?'rso':'org'):'wk'; LAB[f.k]=f.l; if(Array.isArray(f.o)) OPT[f.k]=Object.fromEntries(f.o.filter(o=>Array.isArray(o)).map(o=>[o[0],o[1]])); })); OPT.wk_lang=window.LANGS||{}; }
+  const jp=v=>{ const m=/^(.*?)\s+[A-Za-z(]/.exec(v); return (m?m[1]:v).trim(); };   /* 「日本語 English」の日本語部分 */
+  const digits=v=>NF(v).replace(/[^0-9]/g,'');
+  function d8r(x){ let t=digits(x.v);
+    if(x.num&&/^\d{5}$/.test(t)){ const d=new Date(Date.UTC(1899,11,30)+(+t)*864e5); return d.toISOString().slice(0,10); }   /* Excel の日付(シリアル値) */
+    if(!/^\d{8}$/.test(t)) return null; const y=t.slice(0,4), m=t.slice(4,6), d=t.slice(6,8); if(y==='9999'||m==='00'||d==='00'||+m>12||+d>31) return null; return y+'-'+m+'-'+d; }
+  function m6r(x){ const t=digits(x.v); return /^\d{6}$/.test(t)&&+t.slice(4)>=1&&+t.slice(4)<=12?t.slice(0,4)+'-'+t.slice(4):null; }
+  /* 1行(1人)分を、マスタのキーと値に戻す */
+  function rowData(cRow,vRow){
+    const acc={}, iss=[], parts={}, wage={};
+    const put=(k,v)=>{ if(v!==''&&v!=null&&acc[k]===undefined) acc[k]=v; };
+    [['c',cRow],['v',vRow]].forEach(([sh,row])=>IM.C[sh].forEach(c=>{ if(!c.on||!c.k) return; const x=row[c.c]; if(!x) return; const v=NF(x.v), tr=c.tr, bad=m=>iss.push(c.c+'列 '+c.n+': '+m+'(「'+x.v+'」。この欄は読み込みません)');
+      if(tr==='nat'){ const j=jp(v).replace(/\s/g,''); const hit=COUNTRIES.find(z=>z[0]===j); put('wk_nat',hit?j:'その他'); if(!hit) iss.push(c.c+'列 国籍・地域「'+x.v+'」はマスタの選択肢に無いため「その他」にします'); }
+      else if(tr==='sex'){ const s=/^男/.test(v)?'M':/^女/.test(v)?'F':''; if(s) put('wk_sex',s); else bad('性別を判別できません'); }
+      else if(tr==='up'||tr==='plain'||tr==='repname') put(c.k,v.replace(/\s+/g,' '));
+      else if(tr==='d8'||(!tr&&c.t==='date')){ const d=d8r(x); if(d) put(c.k,d); else bad('年月日(YYYYMMDD)として読めない、または年月日の一部が不詳'); }
+      else if(!tr&&c.t==='month'){ const d=m6r(x); if(d) put(c.k,d); else bad('年月(YYYYMM)として読めません'); }
+      else if(tr==='wkh'){ const h=parseFloat(v); if(isNaN(h)){ bad('数値ではありません'); return; } const hh=Math.floor(h), mm=Math.round((h-hh)*60); (parts.__pair=parts.__pair||[]).push([c.k,String(hh),c.k.replace(/_h$/,'_m'),mm?String(mm):'']); }
+      else if(tr==='wage_m'||tr==='wage_h'){ const n=digits(v); if(n) wage[tr]=n; else bad('金額ではありません'); }
+      else if(tr==='pay'){ const p=/口座/.test(v)?'bank':/通貨/.test(v)?'cash':''; if(p) put(c.k,p); else bad('支払方法を判別できません'); }
+      else if(tr==='zip7'){ let n=digits(v); if(n.length<7&&x.num) n=n.padStart(7,'0'); if(n.length===7) put(c.k,n.slice(0,3)+'-'+n.slice(3)); else bad('郵便番号(7桁)ではありません'); }
+      else if(tr==='tel'){ let n=digits(v); if(x.num&&n[0]!=='0'&&(n.length===9||n.length===10)) n='0'+n; if(n) put(c.k,n); }
+      else if(tr==='a_pref'||tr==='a_city'||tr==='a_rest'){ (parts[c.k]=parts[c.k]||{})[tr]=String(x.v).trim().replace(/[\s　]+/g,''); }
+      else if(tr==='optfind'){ let j=jp(x.v.trim()); if(c.k==='ct_field') j=j.replace(/分野$/,''); else j=j.replace(/[（(][^（()）]*分野[）)]$/,''); put(c.k,j); }
+      else if(c.t==='num') put(c.k,v.replace(/[,\s円]/g,''));
+      else put(c.k,x.v.trim());   /* 選択式(list/dsel)・文字は、テンプレートの値をそのまま(マスタの選択肢と同じ文字) */
+    }));
+    Object.keys(parts).forEach(k=>{ if(k==='__pair') return; const p=parts[k]; const a=(p.a_pref||'')+(p.a_city||'')+(p.a_rest||''); if(a) put(k,a); });
+    return {acc,iss,pairs:parts.__pair||[],wage};
+  }
+  const same=(a,b)=>NF(a).replace(/[\s\-ー－]/g,'').toLowerCase()===NF(b).replace(/[\s\-ー－]/g,'').toLowerCase();
+  /* 空欄だけを埋める。fill=反映する項目、keep=入力済みで上書きしない項目(値が異なるものだけ) */
+  function fillOnly(base,data,pairs){ const fill={}, keep=[];
+    Object.keys(data).forEach(k=>{ const v=data[k]; if(emptyV(base[k])) fill[k]=v; else if(!same(base[k],v)) keep.push({k,old:base[k],nw:v}); });
+    (pairs||[]).forEach(([hk,hv,mk2,mv])=>{ if(emptyV(base[hk])&&emptyV(base[mk2])){ fill[hk]=hv; if(mv) fill[mk2]=mv; } else if(!same(base[hk],hv)||(mv&&!same(base[mk2]||'',mv))) keep.push({k:hk,old:base[hk]+(base[mk2]?'時間'+base[mk2]+'分':''),nw:hv+(mv?'時間'+mv+'分':'')}); });
+    return {fill,keep}; }
+  async function plan(bytes){
+    owners(); const R=await readBook(bytes);
+    if(!R.c) throw new Error('「申請情報入力(在留期間更新許可申請)」シートがありません。在留期間更新用の一括申請テンプレート(または本ツールの書き出しファイル)を選んでください');
+    const P={workers:[],orgs:[],rsos:[],notes:[],src:R.cn+(R.v?'・'+R.vn:'')};
+    if(!R.v) P.notes.push('区分V のシートが無いため、共通シートの項目だけを読み込みます。');
+    const nums=[...new Set(Object.keys(R.c).concat(Object.keys(R.v||{})))].map(Number).sort((a,b)=>a-b);
+    const orgM=new Map(), rsoM=new Map();
+    const grp=(M,kind,rec,name)=>{ const key=rec?rec.id:'new:'+nz(name); if(!M.has(key)) M.set(key,{kind,rec,name,data:{},conf:[],rows:[]}); return M.get(key); };
+    const addData=(g,d,r)=>{ g.rows.push(r); Object.keys(d).forEach(k=>{ if(g.data[k]===undefined) g.data[k]=d[k]; else if(!same(g.data[k],d[k])) g.conf.push(r+'行目 '+(LAB[k]||k)+': 「'+d[k]+'」(先の行の「'+g.data[k]+'」を使います)'); }); };
+    for(const r of nums){
+      const {acc,iss,pairs,wage}=rowData(R.c[r]||{},(R.v||{})[r]||{});
+      const D={wk:{},org:{},rso:{}}; Object.keys(acc).forEach(k=>{ D[OWN[k]||'wk'][k]=acc[k]; });
+      const wpairs=pairs.filter(p=>(OWN[p[0]]||'wk')==='wk');
+      if(!D.wk.wk_name){ P.workers.push({row:r,skip:'氏名(共通シートのD列)が空欄のため読み込みません',iss}); continue; }
+      const cands=Object.values(S.workers).filter(w=>nz(w.data.wk_name)===nz(D.wk.wk_name)&&(!D.wk.wk_dob||!w.data.wk_dob||w.data.wk_dob===D.wk.wk_dob));
+      const rec=cands[0]||null, base=rec?rec.data:{};
+      /* 賃金: 月額報酬・時間換算額を、基本賃金の種類に合わせて戻す(空欄の項目だけ) */
+      const basis=base.ct_wage_basis||'monthly';
+      if(wage.wage_m){ if(basis==='monthly'){ D.wk.ct_wage_amt=wage.wage_m; if(!base.ct_wage_basis) D.wk.ct_wage_basis='monthly'; } else D.wk.ct_monthly_equiv=wage.wage_m; }
+      if(wage.wage_h){ if(basis==='hourly') D.wk.ct_wage_amt=D.wk.ct_wage_amt||wage.wage_h; else D.wk.ct_hourly_equiv=wage.wage_h; }
+      if(!rec&&D.wk.wk_nat&&!D.wk.wk_lang) D.wk.wk_lang=natInfo(D.wk.wk_nat)[1];
+      const {fill,keep}=fillOnly(base,D.wk,wpairs);
+      if(rec&&fill.wk_nat&&emptyV(base.wk_lang)) fill.wk_lang=natInfo(fill.wk_nat)[1];
+      const x={row:r,rec,data:fill,keep,iss,isNew:!rec,dup:cands.length>1,name:D.wk.wk_name,dob:D.wk.wk_dob||''};
+      if(!rec){ const sd=D.wk.wk_dob?Object.values(S.workers).filter(w=>w.data.wk_dob===D.wk.wk_dob):[]; if(sd.length) x.sameDob=sd.map(w=>w.data.wk_name||'(氏名未入力)'); }
+      P.workers.push(x);
+      /* 所属機関: 外国人がマスタで機関に紐づいていればその機関、無ければ機関名で照合 */
+      const oname=D.org.org_name||''; let orec=rec&&rec.link?S.orgs[rec.link]||null:null;
+      if(orec&&oname&&!same(orec.data.org_name,oname)){ P.notes.push(r+'行目 '+D.wk.wk_name+': テンプレートの機関名「'+oname+'」が、マスタの所属機関「'+(orec.data.org_name||'')+'」と異なるため、この行の機関・登録支援機関の項目は読み込みません。'); x.orgKey=null; continue; }
+      if(!orec&&oname) orec=Object.values(S.orgs).find(o=>same(o.data.org_name,oname))||null;
+      const oPairs=pairs.filter(p=>OWN[p[0]]==='org');
+      if(orec||oname){ const g=grp(orgM,'org',orec,oname); addData(g,D.org,r); g.pairs=oPairs; x.orgKey=orec?orec.id:'new:'+nz(oname); x.orgName=orec?orec.data.org_name:oname; }
+      else if(Object.keys(D.org).length) P.notes.push(r+'行目 '+D.wk.wk_name+': 所属機関が決まらない(マスタで機関に紐づいておらず、テンプレートの機関名も空欄)ため、機関の項目は読み込みません。');
+      const rname=D.rso.rso_name||''; let rrec=orec&&orec.link?S.rsos[orec.link]||null:null;
+      if(rrec&&rname&&!same(rrec.data.rso_name,rname)){ P.notes.push(r+'行目: テンプレートの登録支援機関名「'+rname+'」が、マスタの登録支援機関「'+(rrec.data.rso_name||'')+'」と異なるため、登録支援機関の項目は読み込みません。'); continue; }
+      if(!rrec&&rname) rrec=Object.values(S.rsos).find(o=>same(o.data.rso_name,rname))||null;
+      if((rrec||rname)&&Object.keys(D.rso).length){ const g=grp(rsoM,'rso',rrec,rname); addData(g,D.rso,r); if(x.orgKey) (g.orgKeys=g.orgKeys||new Set()).add(x.orgKey); }
+    }
+    for(const [M,arr] of [[orgM,P.orgs],[rsoM,P.rsos]]) M.forEach((g,key)=>{ const base=g.rec?g.rec.data:{}; const {fill,keep}=fillOnly(base,g.data,g.pairs); arr.push(Object.assign(g,{key,data:fill,keep,isNew:!g.rec})); });
+    return P;
+  }
+  function show(P,done){
+    const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const show1=(v,k)=>{ if(Array.isArray(v)) return v.join('、'); const o=k&&OPT[k]; return o&&o[v]!==undefined?o[v]:v; };
+    const recs=[]; const tbl=x=>{ const ks=Object.keys(x.data); x.on={}; ks.forEach(k=>x.on[k]=true); const ri=recs.push(x)-1;
+      return ks.length?'<table class="idf"><tr><th><input type="checkbox" class="rall" data-r="'+ri+'" checked title="この件の全項目を選択/解除"></th><th>項目(マスタでは空欄)</th><th>読み込む値</th></tr>'+ks.map(k=>'<tr><td><input type="checkbox" class="ick" data-r="'+ri+'" data-k="'+esc(k)+'" checked></td><td>'+esc(LAB[k]||k)+'</td><td>'+esc(show1(x.data[k],k))+'</td></tr>').join('')+'</table>':'<p class="note">空欄の項目のうち、テンプレートに値があるものはありません(反映なし)。</p>'; };
+    const keep=x=>x.keep&&x.keep.length?'<details><summary class="note">入力済みのため上書きしない項目 '+x.keep.length+'件(マスタの値のまま)</summary><table class="idf"><tr><th>項目</th><th>マスタの値(維持)</th><th>テンプレートの値</th></tr>'+x.keep.map(e=>'<tr><td>'+esc(LAB[e.k]||e.k)+'</td><td>'+esc(show1(e.old,e.k))+'</td><td>'+esc(show1(e.nw,e.k))+'</td></tr>').join('')+'</table></details>':'';
+    const iss=l=>l&&l.length?'<ul class="iss">'+l.map(i=>'<li>'+esc(i)+'</li>').join('')+'</ul>':'';
+    const tag=x=>x.isNew?'<span class="tag n">新規作成</span>':'<span class="tag u">空欄を埋める('+Object.keys(x.data).length+'項目)</span>';
+    let h='<h3>一括申請テンプレートの読み込み(マスタの空欄だけ反映)</h3><p class="note" style="margin:0 12px 6px">読み込んだシート: '+esc(P.src)+'。マスタで空欄の項目だけを表示しています。入力済みの項目は変更しません。反映しない項目はチェックを外してください。</p>'+P.notes.map(n=>'<p class="warn">'+esc(n)+'</p>').join('');
+    P.rsos.forEach(g=>{ h+='<details open><summary><b>登録支援機関</b> 「'+esc(g.rec?g.rec.data.rso_name:g.name)+'」 '+tag(g)+'</summary>'+iss(g.conf)+tbl(g)+keep(g)+'</details>'; });
+    P.orgs.forEach(g=>{ h+='<details open><summary><b>特定技能所属機関</b> 「'+esc(g.rec?g.rec.data.org_name:g.name)+'」 '+tag(g)+'</summary>'+iss(g.conf)+tbl(g)+keep(g)+'</details>'; });
+    P.workers.forEach(x=>{ if(x.skip){ h+='<details><summary><b>外国人</b> '+x.row+'行目 <span class="tag s">読み込まない</span></summary><p class="warn">'+esc(x.skip)+'</p></details>'; return; }
+      h+='<details'+(P.workers.length<=3?' open':'')+'><summary><b>外国人</b> '+x.row+'行目 「'+esc(x.rec?x.rec.data.wk_name:x.name)+'」'+(x.dob?' '+esc(x.dob):'')+' '+tag(x)+'</summary>'
+        +(x.dup?'<p class="warn">同じ氏名・生年月日の人がマスタに複数います。先頭の1人の空欄を埋めます。</p>':'')
+        +(x.sameDob?'<p class="warn">マスタに同じ氏名の人がいないため新規作成します。生年月日が同じ人がいます: '+esc(x.sameDob.join('、'))+'(氏名の表記が違うだけで同じ人なら、チェックを外して読み込まないでください)</p>':'')
+        +(x.isNew?'<p class="note">所属機関: '+esc(x.orgName||'(未設定)')+'</p>':'')+iss(x.iss)+tbl(x)+keep(x)+'</details>'; });
+    const n=recs.reduce((a,x)=>a+Object.keys(x.data).length,0);
+    if(!n) h+='<p class="warn">反映できる項目がありません(マスタの空欄に当たる値がありません)。</p>';
+    h+='<div class="row"><button class="pri" id="iok"'+(n?'':' disabled')+'>反映する</button><button class="sec" id="ino">キャンセル</button></div>';
+    const ov=document.createElement('div'); ov.className='ovl'; ov.innerHTML='<div class="dlg">'+h+'</div>'; document.body.appendChild(ov);
+    $$('.rall',ov).forEach(c=>c.onchange=()=>$$('.ick[data-r="'+c.dataset.r+'"]',ov).forEach(i=>i.checked=c.checked));
+    $('#ino',ov).onclick=()=>ov.remove();
+    $('#iok',ov).onclick=()=>{ $$('.ick',ov).forEach(c=>{ recs[+c.dataset.r].on[c.dataset.k]=c.checked; }); ov.remove(); done(); };
+  }
+  function apply(P){
+    const pick=x=>{ const o={}; Object.keys(x.data).forEach(k=>{ if(!x.on||x.on[k]!==false) o[k]=x.data[k]; }); return o; };
+    /* 反映の直前にも、空欄であることを確かめる(確認画面を開いている間に入力された値は上書きしない) */
+    const safe=(base,d)=>{ const o={}; Object.keys(d).forEach(k=>{ if(emptyV(base[k])) o[k]=d[k]; }); return o; };
+    const rsoId={}, orgId={}; let first=null, cnt=0;
+    P.rsos.forEach(g=>{ const d=pick(g); let r=g.rec; if(r){ const s2=safe(r.data,d); if(Object.keys(s2).length){ Object.assign(r.data,s2); touch('rso',r); cnt+=Object.keys(s2).length; } }
+      else if(Object.keys(d).length){ r=mk('rso',d); touch('rso',r); cnt+=Object.keys(d).length; } if(r) (g.orgKeys||new Set()).forEach(k=>{ rsoId[k]=r.id; }); });
+    P.orgs.forEach(g=>{ const d=pick(g); let o=g.rec; if(o){ const s2=safe(o.data,d); if(Object.keys(s2).length){ Object.assign(o.data,s2); cnt+=Object.keys(s2).length; } }
+      else if(Object.keys(d).length||P.workers.some(x=>x.isNew&&x.orgKey===g.key)){ o=mk('org',d); cnt+=Object.keys(d).length; }
+      if(o){ orgId[g.key]=o.id; if(!o.link&&rsoId[g.key]) o.link=rsoId[g.key]; touch('org',o); } });
+    P.workers.forEach(x=>{ if(x.skip) return; const d=pick(x); let w=x.rec;
+      if(w){ const s2=safe(w.data,d); if(Object.keys(s2).length){ Object.assign(w.data,s2); cnt+=Object.keys(s2).length; } if(!w.link&&x.orgKey&&orgId[x.orgKey]) w.link=orgId[x.orgKey]; touch('wk',w); }
+      else { if(!Object.keys(d).length) return; const nd=Object.assign(newWorkerData(),d); if(d.wk_nat&&!d.wk_lang) nd.wk_lang=natInfo(d.wk_nat)[1]; w=mk('wk',nd,(x.orgKey&&orgId[x.orgKey])||''); touch('wk',w); cnt+=Object.keys(d).length; }
+      if(!first) first=w.id; });
+    if(first) S.cur=first; if(!B.dir) localSave(); renderAll();
+    const m=$('#imx-msg'); if(m) m.textContent='一括申請テンプレートから '+cnt+' 項目をマスタの空欄に反映しました(入力済みの項目は変更していません)。';
+  }
+  async function load(file){ try{ const P=await plan(new Uint8Array(await file.arrayBuffer())); show(P,()=>apply(P)); }catch(e){ alert('読み込めませんでした: '+e.message); } }
+  return {readBook,rowData,plan,apply,load};
+})();
+window.IMI=IMI;
 async function immiExport(ws){
   const msg=$('#imx-msg'); if(!ws||!ws.length){ msg.textContent='書き出す外国人を選んでください。'; return; }
   const o=ws[0].link?S.orgs[ws[0].link]:null; const nm=(o&&o.data.org_name)||'';
@@ -2853,7 +3006,7 @@ function init(){
   startup();
   $('#gen-zip').onclick=()=>gen(true); $('#gen-each').onclick=()=>gen(false); { const gd=$('#gen-dir'); if(gd){ gd.hidden=!window.showDirectoryPicker; gd.onclick=()=>gen('dir'); } }
   $('#exp').onclick=exportAll; { const sb=$('#shr'); if(sb){ if(canShareFile()){ sb.hidden=false; sb.onclick=shareAll; } } } showBk();
-  $('#mkin').onclick=showMaker; $('#inf').onchange=e=>{ const f=e.target.files[0]; if(f) importIntake(f); e.target.value=''; };
+  $('#mkin').onclick=showMaker; $('#inf').onchange=e=>{ const f=e.target.files[0]; if(f) importIntake(f); e.target.value=''; }; { const ii=$('#imxin'); if(ii) ii.onchange=e=>{ const f=e.target.files[0]; if(f) IMI.load(f); e.target.value=''; }; }
   $('#imp').onchange=e=>{ const f=e.target.files[0]; if(!f)return; const r=new FileReader(); r.onload=()=>{ try{ const jj=JSON.parse(r.result); if(jj&&jj.v===2) showImport(jj); else { importAll(jj); renderAll(); } }catch(err){alert('読み込めませんでした: '+err.message);} e.target.value=''; }; r.readAsText(f); };
   window.addEventListener('focus',()=>{ if(B.dir&&Date.now()-B.lastSync>15000) syncDir(false); });
   document.addEventListener('visibilitychange',()=>{ if(document.hidden){ if(allRecs().some(([k,r])=>r._dirty)) flush(); } else if(B.dir&&Date.now()-B.lastSync>15000) syncDir(false); });
