@@ -2403,7 +2403,47 @@ const IMX=(function(){
     xmls.forEach((x,i)=>z.file('xl/worksheets/sheet'+(i+1)+'.xml',x));
     return {bytes:await z.generateAsync({type:'uint8array'}),issues:R.issues,count:workers.length,typ};
   }
-  return {build,xlsx,parseAddr,colName,TY,shLabel};
+
+  /* 入管の一括申請用テンプレート(.xlsm)そのものに値を書き込む(2026-12-07)。
+     変えるのは入力シート2枚(共通・区分V)の、書き込む行のセルの値と A 列の計算結果(行番号)だけ。セルの書式番号(s)はそのまま、
+     列幅・結合・入力規則・保護・マクロ・他のシートは原本のまま(他の部品はそのまま書き戻す)。既に入力がある行の下に追記する。 */
+  async function fillTemplate(bytes,workers,typ){
+    const z=await JSZip.loadAsync(bytes,{createFolders:false}); const DP=new DOMParser();
+    const rd=async p=>{ const f=z.file(p); return f?await f.async('string'):null; };
+    const wb=await rd('xl/workbook.xml'), rel=await rd('xl/_rels/workbook.xml.rels'); if(!wb||!rel) throw new Error('Excel ファイル(.xlsm)ではありません');
+    const tgt={}; for(const m of wb.matchAll(/<sheet [^>]*?name="([^"]+)"[^>]*?r:id="(rId\d+)"/g)){ const t=new RegExp('<Relationship [^>]*Id="'+m[2]+'"[^>]*Target="([^"]+)"').exec(rel)||new RegExp('<Relationship [^>]*Target="([^"]+)"[^>]*Id="'+m[2]+'"').exec(rel); if(t) tgt[m[1]]=t[1].replace(/^\/?(xl\/)?/,'xl/'); }
+    const has=Object.keys(TY).find(t=>tgt['申請情報入力('+TY[t].n+')']);
+    if(!has) throw new Error('入管の一括申請用テンプレート(申請情報入力のシートがあるファイル)ではありません');
+    if(typ&&has!==typ) throw new Error('このテンプレートは「'+TY[has].n+'」用です。書き出し欄の申請の種類を「'+({renew:'更新',coe:'認定',chg:'変更'}[has])+'」にするか、'+TY[typ].n+'用のテンプレートを選んでください');
+    typ=has; const T=TY[typ]; const R=build(workers,typ);
+    const sstX=await rd('xl/sharedStrings.xml'); const sst=sstX?[...DP.parseFromString(sstX,'application/xml').getElementsByTagName('si')].map(si=>[...si.getElementsByTagName('t')].map(t=>t.textContent).join('')):[];
+    const paths=[tgt['申請情報入力('+T.n+')'],tgt['申請情報入力(区分V)']]; const xml=[]; for(const p of paths){ const x=await rd(p); if(!x) throw new Error('シートが読めません: '+p); xml.push(x); }
+    const cellRe=/<c r="([A-Z]+)(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    const blank=(attrs,inner)=>{ if(!inner) return true; if(/<f>/.test(inner)) return false; const v=/<v>([\s\S]*?)<\/v>/.exec(inner); const is=/<is>([\s\S]*?)<\/is>/.exec(inner);
+      if(is) return !is[1].replace(/<[^>]+>/g,'').trim(); if(!v) return true; if(/t="s"/.test(attrs)) return !String(sst[+v[1]]||'').trim(); return v[1]===''; };
+    /* 既に入力がある最後の行(8行目以降・B列以降) */
+    let last=7; xml.forEach(x=>{ for(const m of x.matchAll(cellRe)){ const r=+m[2]; if(r<8||m[1]==='A') continue; if(!blank(m[3],m[4])&&r>last) last=r; } });
+    const start=last+1, n=workers.length;
+    const maxRow=Math.max(...xml.map(x=>{ let mx=0; for(const m of x.matchAll(/<row r="(\d+)"/g)) mx=Math.max(mx,+m[1]); return mx; }));
+    if(start+n-1>Math.min(307,maxRow)) throw new Error('テンプレートの入力行(8〜307行目)が足りません(空き '+Math.max(0,Math.min(307,maxRow)-start+1)+'行、必要 '+n+'行)');
+    const esc=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const lastCol={}; T.sh.forEach((sh,i)=>{ lastCol[i]=IM.C[sh][IM.C[sh].length-1].c; });
+    T.sh.forEach((sh,i)=>{ let x=xml[i];
+      R.sheets[sh].forEach((row,j)=>{ const r=start+j; let wrote=0;
+        x=x.replace(new RegExp('<row r="'+r+'"([^>]*)>([\\s\\S]*?)</row>'),(all,ra,body)=>{
+          const missing=Object.keys(row).filter(c=>row[c]!==''&&row[c]!=null&&!new RegExp('<c r="'+c+r+'"').test(body));
+          if(missing.length) throw new Error(r+'行目のセル('+missing.slice(0,3).join(',')+')がテンプレートにありません');
+          body=body.replace(cellRe,(c0,col,rr,attrs,inner)=>{
+            if(col==='A'){ return '<c r="A'+rr+'"'+attrs.replace(/ t="[^"]*"/,'')+'>'+(inner||'').replace(/<v\/>|<v>[\s\S]*?<\/v>/,'')+'<v>'+(r-7)+'</v></c>'; }
+            const v=row[col]; if(v===''||v==null) return c0; wrote++;
+            const a=attrs.replace(/ t="[^"]*"/,''); return '<c r="'+col+rr+'"'+a+' t="inlineStr"><is><t xml:space="preserve">'+esc(v)+'</t></is></c>'; });
+          return '<row r="'+r+'"'+ra+'>'+body+'</row>'; });
+      });
+      z.file(paths[i],x,{createFolders:false}); });
+    const out=await z.generateAsync({type:'uint8array',compression:'DEFLATE',mimeType:'application/vnd.ms-excel.sheet.macroEnabled.12'});
+    return {bytes:out,issues:R.issues,count:n,typ,start,end:start+n-1,sheets:['申請情報入力('+T.n+')','申請情報入力(区分V)']};
+  }
+  return {build,xlsx,fillTemplate,parseAddr,colName,TY,shLabel};
 })();
 /* 書き出す対象を、機関→外国人のチェックで選ぶ */
 const IMXSEL=(()=>{ let st={org:null,ids:{},q:'',typ:''}; try{ const j=JSON.parse(localStorage.getItem('tokutei_imx_sel')||'null'); if(j&&j.ids) st.ids=j.ids; }catch(e){} return st; })();
@@ -2435,7 +2475,12 @@ function renderImx(){
   row2.append(q,bAll,bNone); box.appendChild(row2);
   const list=document.createElement('div'); list.style.cssText='max-height:220px;overflow:auto;margin-top:6px;border:1px solid var(--line);border-radius:8px;padding:4px 8px'; box.appendChild(list);
   const go=document.createElement('button'); go.className='sec'; go.style.marginTop='6px'; box.appendChild(go);
-  function upd(){ const n=imxChosen().length; go.textContent='選択した'+n+'名を書き出し('+({renew:'更新',coe:'認定',chg:'変更'}[IMXSEL.typ]||'')+')'; go.disabled=!n; }
+  /* テンプレート(.xlsm)に直接書き込む: 貼り付け不要・テンプレートの書式は変えない */
+  const gt=document.createElement('label'); gt.className='sec'; gt.style.cssText='display:inline-block;cursor:pointer;margin:6px 0 0 6px;padding:7px 10px;border:1px solid var(--line);border-radius:8px';
+  const gti=document.createElement('input'); gti.type='file'; gti.accept='.xlsm'; gti.hidden=true; gt.append('テンプレート(.xlsm)を選んで直接書き込む',gti); box.appendChild(gt);
+  gti.onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) immiFillTemplate(imxChosen(),IMXSEL.typ,f); };
+  const gnote=document.createElement('p'); gnote.className='note'; gnote.style.margin='4px 0 0'; gnote.textContent='入管サイトからダウンロードした一括申請用テンプレート(.xlsm)を選ぶと、選択した人の値をテンプレートの入力シートに書き込んだファイル(元の名前_入力済み.xlsm)を保存します。貼り付けは不要です。テンプレートの書式・プルダウン・列幅・マクロは変えません。既に入力がある行の下に追記します。'; box.appendChild(gnote);
+  function upd(){ const n=imxChosen().length; gt.style.opacity=n?'':'0.5'; gt.style.pointerEvents=n?'':'none'; go.textContent='選択した'+n+'名を書き出し('+({renew:'更新',coe:'認定',chg:'変更'}[IMXSEL.typ]||'')+')'; go.disabled=!n; }
   function listRender(){ list.innerHTML=''; const ws=imxList();
     if(!ws.length){ const p=document.createElement('div'); p.className='note'; p.textContent='この機関の外国人がいません。'; list.appendChild(p); }
     ws.forEach(w=>{ const l=document.createElement('label'); l.className='opt'; l.style.display='block'; const c=document.createElement('input'); c.type='checkbox'; c.checked=!!IMXSEL.ids[w.id];
@@ -2612,7 +2657,14 @@ async function immiExport(ws,typ){ typ=typ||'renew';
     msg.textContent=r.count+'名分を書き出しました。入力漏れ・変換できない項目: '+r.issues.length+'件'+(r.issues.length?'(ファイルの「入力漏れ」シートを確認)':''); }
   catch(e){ msg.textContent='書き出しに失敗しました: '+e.message; }
 }
-window.immiExport=immiExport; window.IMX=IMX; window.imxSel=IMXSEL;
+async function immiFillTemplate(ws,typ,file){ const msg=$('#imx-msg'); if(!ws||!ws.length){ msg.textContent='書き込む外国人を選んでください。'; return; }
+  try{ const r=await IMX.fillTemplate(new Uint8Array(await file.arrayBuffer()),ws,typ);
+    const nm=file.name.replace(/\.xlsm$/i,'')+'_入力済み.xlsm'; dl(nm,r.bytes);
+    msg.innerHTML=''; const p=document.createElement('div'); p.textContent=r.count+'名分を「'+nm+'」に書き込みました(「'+r.sheets[0]+'」「'+r.sheets[1]+'」の '+r.start+'〜'+r.end+'行目)。開いたら、メニューで在留資格「特定技能」を選んで「選択」を押し、入力シートを確認してください。入力漏れ・変換できない項目: '+r.issues.length+'件'; msg.appendChild(p);
+    if(r.issues.length){ const ul=document.createElement('ul'); ul.style.margin='4px 0'; r.issues.slice(0,30).forEach(i=>{ const li=document.createElement('li'); li.textContent=i[0]+' / '+IMX.shLabel(i[1])+' '+i[2]+'列 '+i[3]+': '+i[4]; ul.appendChild(li); }); if(r.issues.length>30){ const li=document.createElement('li'); li.textContent='ほか'+(r.issues.length-30)+'件(「書き出し」のファイルの「入力漏れ」シートで全件を確認できます)'; ul.appendChild(li); } msg.appendChild(ul); } }
+  catch(e){ msg.textContent='書き込めませんでした: '+e.message; }
+}
+window.immiFillTemplate=immiFillTemplate; window.immiExport=immiExport; window.IMX=IMX; window.imxSel=IMXSEL;
 function b64(s){const bin=atob(s);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u;}
 /* ファイル名: 氏名の日本語(カタカナ・漢字)・外国語の文字は残す(以前は英数字以外を「_」にしたため、カタカナ等の氏名の人が全員「__」になり、1人1枚の書類・提出書類一覧表が ZIP 内で上書きされ1人分しか残らなかった) */
 function fnSafe(n){ const t=String(n||'').normalize('NFC').trim().replace(/[^\p{L}\p{M}\p{N}\-]+/gu,'_').replace(/^_+|_+$/g,''); return t||'worker'; }
