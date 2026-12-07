@@ -1243,18 +1243,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const sheetPath=form.sheetFile; let xml=await zip.file(sheetPath).async('string');
     const sst=sharedStrings(await zip.file('xl/sharedStrings.xml').async('string'));
     if(/^(cover|ccover|hcover)$/.test(kind)){ xml=setCell(xml,'F47',plainIs(d.wk_name||'')); xml=setCell(xml,'F48',plainIs(d.org_name||''));
-      /* 申請人の氏名(F47)・特定技能所属機関の名称(F48)は 中央揃え+下揃え(元の書式を複製して縦位置だけ下揃えにする) */
-      let sty=await zip.file('xl/styles.xml').async('string'); const mm=/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/.exec(sty);
-      if(mm){ const xfs=mm[2].match(/<xf [^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g)||[]; let add='',n=xfs.length;
-        ['F47','F48'].forEach(ref=>{ const c=cellRe(ref).exec(xml), sm=c&&/ s="(\d+)"/.exec(c[1]); if(!sm||!xfs[+sm[1]]) return;
-          let x=xfs[+sm[1]]; if(/<alignment /.test(x)) x=x.replace(/<alignment [^>]*?\/>/,'<alignment horizontal="center" vertical="bottom" shrinkToFit="1"/>'); else x=x.replace(/\/>$/,' applyAlignment="1"><alignment horizontal="center" vertical="bottom"/></xf>');
-          add+=x; xml=xml.replace(c[0],c[0].replace(/ s="\d+"/,' s="'+(n++)+'"')); });
-        sty=sty.replace(mm[0],'<cellXfs count="'+n+'">'+mm[2]+add+'</cellXfs>'); zip.file('xl/styles.xml',sty); } }
+      /* 2026-12-07: 氏名・機関名のセルの書式(配置)は原本のまま(以前は中央揃え+下揃えに変更していた) */ }
     P.items.forEach(x=>{
       if(x.omit||(x.infoY&&x.state==='Y')){ const lab=cellText(xml,x.info+x.row,sst); if(lab!==null) xml=setCell(xml,x.info+x.row,infoIs(lab,dateJa(x.date),x.no)); }
       if(x.chk&&x.state==='Y'){ const t=cellText(xml,x.chk,sst); if(t) xml=setCell(xml,x.chk,plainIs(t.replace('□','☑'))); }
     });
-    xml=xml.replace(/<row [^>]*>/g,r=>(/ ht="/.test(r)&&!/customHeight=/.test(r))?r.replace(/>$/,' customHeight="1">'):r);   // 行の高さを固定(自動調整で○の位置がずれるのを防ぐ。高さは原本の保存値のまま)
+    /* 2026-12-07: 原本のレイアウトを変えないため、行の高さの固定(customHeight)はやめた */
     zip.file(sheetPath,xml);
     /* ○ */
     const cw=colWidths(xml), RH=rowHeights(xml); let id=1000, anchors='';
@@ -1267,7 +1261,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     return await zip.generateAsync({type:'uint8array',compression:'DEFLATE'});
   }
-  /* 第3表の2: 該当しないシートを取り除く(workbook.xml・関係・コンテンツタイプ・定義名を整合させる) */
+  /* 第3表の2・第3表の13 等: 該当するシートに○の図形を付ける(他のシートは原本のまま) */
   async function finishTbl3(zip,n,anchors,count){ count=count||3;
     const rd=async p=>await zip.file(p).async('string');
     /* シート本体に図形(drawing)を追加 */
@@ -1279,23 +1273,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     /* コンテンツタイプ */
     let ct=await rd('[Content_Types].xml');
     ct=ct.replace('</Types>','<Override ContentType="application/vnd.openxmlformats-officedocument.drawing+xml" PartName="/xl/drawings/drawing1.xml"/></Types>');
-    /* 不要シートの削除 */
-    let wb=await rd('xl/workbook.xml'), wr=await rd('xl/_rels/workbook.xml.rels');
-    const sheetRe=/<sheet [^>]*?r:id="(rId\d+)"[^>]*?\/>/g, all=[]; let m; while((m=sheetRe.exec(wb))) all.push(m);
-    for(let k=1;k<=count;k++){ if(k===n) continue;
-      const tgt=all[k-1]; wb=wb.replace(tgt[0],''); wr=wr.replace(new RegExp('<Relationship Id="'+tgt[1]+'"[^>]*/>'),'');
-      ct=ct.replace(new RegExp('<Override [^>]*PartName="/xl/worksheets/sheet'+k+'\\.xml"/>'),'');
-      const srel='xl/worksheets/_rels/sheet'+k+'.xml.rels'; const rtxt=await rd(srel); const ps=/printerSettings\/(printerSettings\d+\.bin)/.exec(rtxt);
-      zip.remove('xl/worksheets/sheet'+k+'.xml'); zip.remove(srel); if(ps) zip.remove('xl/printerSettings/'+ps[1]); }
-    /* 定義名(印刷範囲・タイトル行): 残すシートの分だけ localSheetId=0 で */
-    const dn=[]; (wb.match(/<definedName [^>]*>[\s\S]*?<\/definedName>/g)||[]).forEach(s=>{ if(new RegExp('localSheetId="'+(n-1)+'"').test(s)) dn.push(s.replace(/localSheetId="\d+"/,'localSheetId="0"')); });
-    wb=wb.replace(/<definedNames>[\s\S]*?<\/definedNames>/,dn.length?'<definedNames>'+dn.join('')+'</definedNames>':'');
-    wb=wb.replace(/ firstSheet="\d+"/,'').replace(/ activeTab="\d+"/,'');
-    wb=wb.replace(/<mc:AlternateContent[^>]*>[\s\S]*?<\/mc:AlternateContent>/,'');   // 作成元の保存先パスを除く
-    /* 残したシートを選択状態に */
-    zip.file('xl/workbook.xml',wb); zip.file('xl/_rels/workbook.xml.rels',wr); zip.file('[Content_Types].xml',ct);
-    zip.file('docProps/app.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>Microsoft Excel</Application></Properties>');
-    let sx2=await rd(sp); if(!/tabSelected="1"/.test(sx2)) sx2=sx2.replace(/<sheetView /,'<sheetView tabSelected="1" '); zip.file(sp,sx2);
+    /* 2026-12-07: 原本のシート・定義名・文書情報はそのまま残す(以前は該当しないシートを削除していた)。該当するシートを開いたときに表示されるようにだけする */
+    zip.file('[Content_Types].xml',ct);
+    let wb=await rd('xl/workbook.xml');
+    if(count>1){ const sheets=[...wb.matchAll(/<sheet [^>]*?\/>/g)];
+      if(sheets.length>=n){ wb=/ activeTab="\d+"/.test(wb)?wb.replace(/ activeTab="\d+"/,' activeTab="'+(n-1)+'"'):wb.replace(/<workbookView /,'<workbookView activeTab="'+(n-1)+'" ');
+        zip.file('xl/workbook.xml',wb);
+        for(let k=1;k<=count;k++){ if(k===n) continue; const p='xl/worksheets/sheet'+k+'.xml'; const f=zip.file(p); if(!f) continue; let t=await f.async('string'); t=t.replace(/ tabSelected="1"/,''); zip.file(p,t); } } }
+    if(count>1){ let sx2=await rd(sp); if(!/tabSelected="1"/.test(sx2)) sx2=sx2.replace(/<sheetView /,'<sheetView tabSelected="1" '); zip.file(sp,sx2); }
   }
   return {FORMS,KINDS,tplKey,plan,status,tbl3Sheet,render,omitOptions,allItems,base,dateJa,NEED};
 });
@@ -2391,19 +2376,20 @@ const IMX=(function(){
      '【使い方】',
      '1. 入管サイトの「一括申請用テンプレートファイル」から、'+T.n+'用の一括登録用Excelツール(.xlsm)をダウンロードし、ローカルディスク(OneDrive上は不可)に保存して、マクロを有効にして開きます。',
      '2. メニューで在留資格「特定技能」を選びます。入力シート「申請情報入力('+T.n+')」と「申請情報入力(区分V)」が使えるようになります。',
-     '3. このファイルの「'+names[1]+'」シートの B8 から右下の最後のデータまでを選んでコピーし、テンプレートの「申請情報入力('+T.n+')」の B8 に貼り付けます。(A列は触らない)',
-     '4. 同様に「'+names[2]+'」シートの B8 以降を、テンプレートの「申請情報入力(区分V)」の B8 に貼り付けます。2つのシートで、同じ行が同じ人になります。',
+     '3. このファイルの「'+names[1]+'」シートの B8 から右下の最後のデータまでを選んでコピーし、テンプレートの「申請情報入力('+T.n+')」の B8 を右クリック →「貼り付けのオプション」の「値」(123)で貼り付けます(Ctrl+Alt+V →「値」→ OK でも可)。普通の貼り付け(Ctrl+V)は、テンプレートの書式(文字列・罫線)とプルダウンを消すので使わないでください。(A列は触らない)',
+     '4. 同様に「'+names[2]+'」シートの B8 以降を、テンプレートの「申請情報入力(区分V)」の B8 に、同じく「値」で貼り付けます。2つのシートで、同じ行が同じ人になります。',
      '5. 「入力漏れ」シートの内容(未入力・変換できない項目)を直し、アプリのマスタを修正してからもう一度書き出すか、テンプレート上で直接入力します。',
      '6. テンプレートの「一括申請ファイル出力」ボタンでCSVを作り、在留申請オンラインシステムにアップロードします。CSVは編集しないでください。',
      '',
      '【注意】',
+     '・このファイルには列幅・セル結合・書式の設定はありません。値だけを貼り付ければ、テンプレートの列幅・結合・書式・プルダウンは変わりません。',
      '・この書き出しは、入管のテンプレート(令和8年6月4日版)の選択肢の文言に合わせています。テンプレートが更新された場合は、貼り付け後にテンプレート側のエラー表示を確認してください。',
      '・「入力漏れ」に出ない項目(該当時のみ入力する項目)は、必要な場合だけマスタに入力してください。',
      '・顔写真(jpg)と添付資料(PDF)は、オンラインシステムで人ごとに登録します。このファイルには含まれません。']
      .concat(R.note.length?['','【変換時の注意】'].concat(R.note):[]);
     const guideCells=guide.map((t,i)=>[i+1,{A:t}]);
     const mk=sh=>{ const rows=[]; const hdr={}, ex={}; IM.C[sh].forEach(c=>{ hdr[c.c]=c.n; });
-      rows.push([1,{A:(sh===T.sh[0]?'申請情報入力('+T.n+')':'申請情報入力(区分V)')+' への貼り付け用。B8 から貼り付けてください(A列は貼り付けない)。'}]);
+      rows.push([1,{A:(sh===T.sh[0]?'申請情報入力('+T.n+')':'申請情報入力(区分V)')+' への貼り付け用。B8 に「値の貼り付け」(右クリック→貼り付けのオプション「値」)で貼り付けてください(普通の貼り付けは不可。A列は貼り付けない)。'}]);
       rows.push([5,Object.assign({A:'論理項目名(確認用。貼り付けは8行目以降)'},hdr)]);
       R.sheets[sh].forEach((r,i)=>rows.push([8+i,r])); return rows; };
     const iss=[[1,{A:'外国人',B:'シート',C:'列',D:'項目名',E:'内容'}]].concat(R.issues.map((x,i)=>[i+2,{A:x[0],B:shLabel(x[1]),C:x[2],D:x[3],E:x[4]}]));
