@@ -1904,7 +1904,9 @@ function rosterRow(i,w,lang){
 const clean=r=>({id:r.id,data:r.data,link:r.link||'',upd:r.upd||''});
 function toFile(kind,r){return {v:2,type:kind,id:r.id,upd:r.upd,by:userName,link:r.link||'',data:r.data};}
 function setStatus(){ const el=$('#sstat'); if(!el) return; let t,c='';
-  if(B.err){t='保存エラー: '+B.err+'(自動で再試行します)';c='warn';}
+  if(B.odNeed&&!(B.dir&&B.dir.od)){t='OneDrive 未接続(サインインが必要です。入力はこの端末に保存中)';c='warn';}
+  else if(B.odNeed){t='OneDrive へのサインインが必要です(未保存の変更はこの端末に一時保存済み)';c='warn';}
+  else if(B.err){t='保存エラー: '+B.err+'(自動で再試行します)';c='warn';}
   else if(B.busy){t=B.busy;}
   else if(B.dir){t='フォルダ「'+B.dir.name+'」に保存済み'+(B.saved?' '+B.saved:'');}
   else if(B.needPerm){t='フォルダへの再接続が必要です(ボタンを押してください)';c='warn';}
@@ -1934,8 +1936,8 @@ async function flush(){
   if(flushing){again=true;return;} flushing=true;
   try{
     if(!B.dir){ localSave(); B.busy=''; B.err=''; B.saved=timeS(); }
-    else { let reloaded=false; for(const [k,r] of allRecs()){ if(!r._dirty) continue; const x=await writeRec(k,r); if(x==='reloaded') reloaded=true; } B.busy=''; B.err=''; B.saved=timeS(); if(reloaded) renderAll(); }
-  }catch(e){ B.err=(e&&e.message)||String(e); setTimeout(()=>{ if(allRecs().some(([k,r])=>r._dirty)) flush(); },5000); }
+    else { let reloaded=false; for(const [k,r] of allRecs()){ if(!r._dirty) continue; const x=await writeRec(k,r); if(x==='reloaded') reloaded=true; } B.busy=''; B.err=''; B.saved=timeS(); odMirror(); if(reloaded) renderAll(); }
+  }catch(e){ B.err=(e&&e.message)||String(e); B.busy=''; odPendSave(); if(!(e&&e.name==='ODAuth')) setTimeout(()=>{ if(allRecs().some(([k,r])=>r._dirty)) flush(); },5000); }
   flushing=false; setStatus(); if(again){again=false; if(allRecs().some(([k,r])=>r._dirty)) flush();} }
 async function deleteRec(kind,r){ delete coll(kind)[r.id];
   if(B.dir&&r._fu!==''){ try{ const d=await subdir(kind); await d.removeEntry(r.id+'.json'); }catch(e){ B.err=e.message; } }
@@ -1947,7 +1949,7 @@ async function readDir(){
   for(const k of ['org','rso','wk']){ const d=await subdir(k); const ents=[];
     for await (const [n,h] of d.entries()){ if(h.kind==='file'&&/\.json$/i.test(n)) ents.push(h); }
     await Promise.all(ents.map(async h=>{ try{ const f=await h.getFile(); const j=JSON.parse(await f.text()); if(!j||!j.id||typeof j.data!=='object') return;
-      const cur=found[k][j.id]; if(cur&&(cur.upd||'')>=(j.upd||'')){dup.push(j.id);return;} found[k][j.id]={id:j.id,data:j.data,link:j.link||'',upd:j.upd||'',_mt:f.lastModified,_fu:j.upd||'',_dirty:false}; }catch(e){} })); }
+      const cur=found[k][j.id]; if(cur&&(cur.upd||'')>=(j.upd||'')){dup.push(j.id);return;} found[k][j.id]={id:j.id,data:j.data,link:j.link||'',upd:j.upd||'',_mt:f.lastModified,_fu:j.upd||'',_dirty:false}; }catch(e){ if(e&&e.odNet) throw e; } })); }
   return {found,dup}; }
 async function loadFromDir(){ const {found}=await readDir(); S.orgs=found.org; S.rsos=found.rso; S.workers=found.wk; if(!S.workers[S.cur]) S.cur=null; ensureW(); }
 async function syncDir(manual){ if(!B.dir) return; B.lastSync=Date.now();
@@ -1957,13 +1959,190 @@ async function syncDir(manual){ if(!B.dir) return; B.lastSync=Date.now();
         if(!r){ c[id]=f; changed=true; } else if(!r._dirty&&(r._mt!==f._mt)&&(r._fu!==f._fu)){ Object.assign(r,f); changed=true; } else if(!r._dirty) r._mt=f._mt; }
       for(const id of Object.keys(c)){ if(!found[k][id]&&!c[id]._dirty&&c[id]._fu!==''){ delete c[id]; changed=true; } } }
     if(!curW()){ S.cur=null; ensureW(); changed=true; }
-    B.busy=''; B.err=''; setStatus(); if(changed){ renderAll(); } if(manual) B.saved=timeS();
+    B.busy=''; B.err=''; odMirror(); setStatus(); if(changed){ renderAll(); } if(manual) B.saved=timeS();
   }catch(e){ B.busy=''; B.err=e.message; setStatus(); } }
 
 /* フォルダハンドルの記憶(IndexedDB) */
 function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('tokutei_fs',1); r.onupgradeneeded=()=>r.result.createObjectStore('h'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error);});}
 async function hGet(){ try{ const db=await idb(); return await new Promise(res=>{const q=db.transaction('h').objectStore('h').get('dir'); q.onsuccess=()=>res(q.result||null); q.onerror=()=>res(null);}); }catch(e){return null;} }
 async function hPut(h){ try{ const db=await idb(); await new Promise((res,rej)=>{const t=db.transaction('h','readwrite'); t.objectStore('h').put(h,'dir'); t.oncomplete=res; t.onerror=()=>rej(t.error);}); }catch(e){} }
+/* ---------- OneDrive に直接保存(Microsoft Graph。2026-12-17 追加) ----------
+   パソコン・iPad・iPhone のどれからでも、OneDrive のフォルダ(orgs・rsos・workers の 1件1ファイル)を直接読み書きする。
+   ODDir は「フォルダ保存」と同じ形(getDirectoryHandle・getFileHandle・entries・removeEntry)を持つので、attach・readDir・writeRec・syncDir をそのまま使う。
+   サインインは Microsoft の PKCE(リダイレクト)。外部ライブラリなし。OD_CLIENT_ID が空のときは、画面から入力した ID(この端末だけ)を使う。 */
+const OD_CLIENT_ID='fea81df0-3ca5-40d5-a824-f70802fba653';   /* Microsoft のアプリ登録の「アプリケーション (クライアント) ID」。確定したらここに書く */
+const OD_AUTH='https://login.microsoftonline.com/consumers/oauth2/v2.0/';   /* 個人用 Microsoft アカウント */
+const OD_SCOPE='Files.ReadWrite.All offline_access';
+const OD_G='https://graph.microsoft.com/v1.0';
+const ODK={tok:'tokutei_od_tok',cfg:'tokutei_od_dir',cid:'tokutei_od_cid',pk:'tokutei_od_pkce',pend:'tokutei_od_pend',seen:'tokutei_od_seen'};
+const OD={tok:null,cache:null,run:0,q:[]};
+const odGet=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
+const odPut=(k,v)=>{ try{ if(v==null) localStorage.removeItem(k); else localStorage.setItem(k,JSON.stringify(v)); }catch(e){} };
+const odCid=()=>OD_CLIENT_ID||(odGet(ODK.cid)||'');
+const odCfg=()=>odGet(ODK.cfg);
+const odRedir=()=>location.origin+location.pathname;
+const b64u=a=>{ let s=''; new Uint8Array(a).forEach(x=>s+=String.fromCharCode(x)); return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); };
+function odErr(m,name){ const e=new Error(m); if(name) e.name=name; return e; }
+/* サインイン(Microsoft の画面へ移動 → 戻ってきたら odBack で受け取る) */
+async function odLogin(){
+  if(!odCid()){ odSetup(); return; }
+  if(!(window.crypto&&crypto.subtle)){ alert('このブラウザでは OneDrive にサインインできません(https の URL で開いてください)。'); return; }
+  odPendSave(); if(!B.dir) localSave();
+  const first=!odCfg(); const v=b64u(crypto.getRandomValues(new Uint8Array(32))), st=b64u(crypto.getRandomValues(new Uint8Array(16)));
+  const ch=b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+  odPut(ODK.pk,{v,st,t:Date.now()});
+  location.assign(OD_AUTH+'authorize?'+new URLSearchParams(Object.assign({client_id:odCid(),response_type:'code',redirect_uri:odRedir(),response_mode:'fragment',scope:OD_SCOPE,state:st,code_challenge:ch,code_challenge_method:'S256'},first?{prompt:'select_account'}:{})).toString());
+}
+async function odToken(body,first){
+  const r=await fetch(OD_AUTH+'token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(Object.assign({client_id:odCid(),scope:OD_SCOPE},body)).toString()});
+  let j={}; try{ j=await r.json(); }catch(e){}
+  if(!r.ok||!j.access_token) throw odErr((j.error_description||j.error||('HTTP '+r.status)).split('\r\n')[0],j.error==='invalid_grant'?'ODAuth':'');
+  const now=Date.now(), o=OD.tok||{};
+  /* 個人用アカウント+ブラウザのアプリでは、サインインの有効期間は 24 時間(更新しても延びない)。23 時間で再サインインに切り替える */
+  OD.tok={at:j.access_token,exp:now+Math.max(60,(j.expires_in||3600)-180)*1000,rt:j.refresh_token||o.rt||'',rtExp:first?now+23*3600e3:(o.rtExp||0)};
+  odPut(ODK.tok,OD.tok); B.odNeed=false; }
+async function odBack(){
+  const h=new URLSearchParams((location.hash||'').replace(/^#/,''));
+  if(!h.get('code')&&!h.get('error')) return false;
+  history.replaceState(null,'',location.pathname+location.search);
+  const pk=odGet(ODK.pk); odPut(ODK.pk,null);
+  if(h.get('error')) throw odErr(h.get('error_description')||h.get('error'));
+  if(!pk||pk.st!==h.get('state')) throw odErr('サインインの確認情報が一致しません。もう一度サインインしてください。');
+  await odToken({grant_type:'authorization_code',code:h.get('code'),redirect_uri:odRedir(),code_verifier:pk.v},true);
+  return true; }
+async function odAT(){
+  if(!OD.tok) OD.tok=odGet(ODK.tok);
+  const t=OD.tok, now=Date.now();
+  if(t&&t.at&&now<t.exp) return t.at;
+  if(t&&t.rt&&now<(t.rtExp||0)){ try{ await odToken({grant_type:'refresh_token',refresh_token:t.rt}); return OD.tok.at; }catch(e){ if(e.name!=='ODAuth') throw e; } }
+  B.odNeed=true; throw odErr('OneDrive へのサインインが必要です(上の「OneDrive にサインイン」を押してください)','ODAuth'); }
+const odSignedIn=()=>{ const t=OD.tok||odGet(ODK.tok); return !!(t&&((t.at&&Date.now()<t.exp)||(t.rt&&Date.now()<(t.rtExp||0)))); };
+/* Graph の呼び出し(401 は1回だけ取り直し、429・503 は待って再試行) */
+async function odF(u,opt){ opt=opt||{};
+  for(let i=0;i<5;i++){
+    const at=await odAT();
+    const r=await fetch(/^https:/.test(u)?u:OD_G+u,Object.assign({},opt,{headers:Object.assign({Authorization:'Bearer '+at},opt.headers||{})}));
+    if(r.status===401&&i===0){ OD.tok.exp=0; continue; }
+    if(r.status===429||r.status===503||r.status===504){ const ra=+(r.headers.get('Retry-After')||(2*(i+1))); await new Promise(z=>setTimeout(z,Math.min(ra,30)*1000)); continue; }
+    return r; }
+  throw odErr('OneDrive が混み合っています。しばらくしてから「最新に更新」を押してください。'); }
+async function odOk(r){ if(r.ok) return r; let m='HTTP '+r.status; try{ const j=await r.json(); if(j&&j.error) m=(j.error.message||j.error.code||m); }catch(e){}
+  if(r.status===403) m='このフォルダへの書き込み権限がありません(共有リンクが「編集可能」か確認してください)。'+m;
+  if(r.status===412) m='他の方が同時に更新しました。数秒後に確認します。';
+  throw odErr(m,r.status===404?'NotFoundError':''); }
+/* ファイル内容の記憶(IndexedDB)。変わっていないファイルは再取得しない(iPhone での通信量・待ち時間を減らす) */
+function odDB(){ return new Promise((res,rej)=>{ const r=indexedDB.open('tokutei_od',1); r.onupgradeneeded=()=>r.result.createObjectStore('c'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+async function odCacheLoad(){ if(OD.cache) return OD.cache; OD.cache=new Map();
+  try{ const db=await odDB(); await new Promise(res=>{ const q=db.transaction('c').objectStore('c').openCursor(); q.onsuccess=()=>{ const c=q.result; if(c){ OD.cache.set(c.key,c.value); c.continue(); } else res(); }; q.onerror=()=>res(); }); }catch(e){}
+  return OD.cache; }
+async function odCachePut(id,tag,text){ (OD.cache||(OD.cache=new Map())).set(id,{tag,text}); try{ const db=await odDB(); db.transaction('c','readwrite').objectStore('c').put({tag,text},id); }catch(e){} }
+const odTag=it=>it.cTag||it.eTag||it.lastModifiedDateTime||'';
+async function odSlot(fn){ while(OD.run>=6) await new Promise(z=>OD.q.push(z)); OD.run++; try{ return await fn(); } finally{ OD.run--; const n=OD.q.shift(); if(n) n(); } }
+async function odText(dir,it){ const c=(await odCacheLoad()).get(it.id), tag=odTag(it);
+  if(c&&tag&&c.tag===tag) return c.text;
+  /* ブラウザからは /content(転送あり)を使えないため、@microsoft.graph.downloadUrl から直接取得する(Microsoft の説明どおり) */
+  return odSlot(async()=>{ let du=it['@microsoft.graph.downloadUrl'];
+    if(!du){ const q=await odF(dir.root+'/items/'+encodeURIComponent(it.id)+'?select=id,@microsoft.graph.downloadUrl'); await odOk(q); du=(await q.json())['@microsoft.graph.downloadUrl']; }
+    if(!du) throw odErr('ファイルの取得先が分かりません: '+it.name);
+    const r=await fetch(du); await odOk(r);
+    const t=await r.text(); odCachePut(it.id,tag,t); return t; }).catch(e=>{ e.odNet=true; throw e; }); }
+class ODFile{ constructor(dir,it){ this.dir=dir; this.it=it; this.name=it.name; this.lastModified=Date.parse(it.lastModifiedDateTime)||0; } text(){ return odText(this.dir,this.it); } }
+class ODFH{ constructor(dir,it,name,fresh){ this.kind='file'; this.dir=dir; this.it=it; this.name=name||(it&&it.name); this.fresh=!!fresh; }
+  async getFile(){ if(!this.it) throw odErr('NotFoundError','NotFoundError');
+    if(!this.fresh){ const r=await odF(this.dir.root+'/items/'+encodeURIComponent(this.it.id)); await odOk(r); this.it=await r.json(); this.fresh=true; }
+    return new ODFile(this.dir,this.it); }
+  async createWritable(){ const fh=this; let buf='';
+    return { write:async s=>{ buf+=(typeof s==='string'?s:await new Blob([s]).text()); },
+      close:async()=>{ const it=fh.it;
+        const u=it?fh.dir.root+'/items/'+encodeURIComponent(it.id)+'/content':fh.dir.base+':/'+encodeURIComponent(fh.name)+':/content';
+        const h={'Content-Type':'application/json'}; if(it&&it.eTag) h['If-Match']=it.eTag;
+        const r=await odF(u,{method:'PUT',headers:h,body:buf}); await odOk(r);
+        fh.it=await r.json(); fh.fresh=true; if(fh.dir._list) fh.dir._list.set(fh.name,fh.it); odCachePut(fh.it.id,odTag(fh.it),buf); } }; } }
+class ODDir{
+  constructor(drive,id,name){ this.kind='directory'; this.od=true; this.drive=drive; this.id=id; this.name=name; this._list=null; }
+  get root(){ return '/drives/'+encodeURIComponent(this.drive); }
+  get base(){ return this.root+'/items/'+encodeURIComponent(this.id); }
+  async getDirectoryHandle(n,o){ o=o||{};
+    let r=await odF(this.base+':/'+encodeURIComponent(n));
+    if(r.status===404&&o.create){ r=await odF(this.base+'/children',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,folder:{},'@microsoft.graph.conflictBehavior':'fail'})});
+      if(r.status===409) r=await odF(this.base+':/'+encodeURIComponent(n)); }
+    await odOk(r); const it=await r.json(); const ri=it.remoteItem;
+    if(!it.folder&&!(ri&&ri.folder)) throw odErr('「'+n+'」がフォルダではありません。');
+    return ri?new ODDir(ri.parentReference.driveId,ri.id,n):new ODDir((it.parentReference&&it.parentReference.driveId)||this.drive,it.id,n); }
+  async list(){ const out=[]; let u=this.base+'/children?$top=200';
+    while(u){ const r=await odF(u); await odOk(r); const j=await r.json(); out.push(...(j.value||[])); u=j['@odata.nextLink']||''; }
+    this._list=new Map(out.map(i=>[i.name,i])); return out; }
+  async *entries(){ const l=await this.list(); for(const it of l) yield [it.name,it.folder?{kind:'directory',name:it.name}:new ODFH(this,it,it.name,true)]; }
+  async getFileHandle(n,o){ o=o||{};
+    const r=await odF(this.base+':/'+encodeURIComponent(n));
+    if(r.status===404){ if(!o.create) throw odErr('NotFoundError','NotFoundError'); return new ODFH(this,null,n); }
+    await odOk(r); return new ODFH(this,await r.json(),n,true); }
+  async removeEntry(n){ let fh; try{ fh=await this.getFileHandle(n); }catch(e){ if(e.name==='NotFoundError') return; throw e; }
+    const r=await odF(this.root+'/items/'+encodeURIComponent(fh.it.id),{method:'DELETE'}); if(r.status!==404) await odOk(r); if(this._list) this._list.delete(n); } }
+/* フォルダの指定: 自分の OneDrive のフォルダ名(例 ※tokutei)、または共有リンク(他の方の OneDrive のフォルダ) */
+async function odResolve(inp){ inp=(inp||'').trim(); let r;
+  if(/^https?:\/\//i.test(inp)){
+    const enc='u!'+btoa(unescape(encodeURIComponent(inp))).replace(/=+$/,'').replace(/\//g,'_').replace(/\+/g,'-');
+    r=await odF('/shares/'+enc+'/driveItem',{headers:{Prefer:'redeemSharingLink'}}); }
+  else { const p=inp.replace(/^.*?OneDrive[\\/]/i,'').split(/[\\/]+/).filter(Boolean).map(encodeURIComponent).join('/');
+    r=await odF('/me/drive/root'+(p?':/'+p:'')); }
+  if(r.status===404) throw odErr('フォルダが見つかりません: '+inp);
+  await odOk(r); const it=await r.json(), ri=it.remoteItem;
+  if(!it.folder&&!(ri&&ri.folder)) throw odErr('フォルダではありません: '+inp);
+  return ri?{drive:ri.parentReference.driveId,id:ri.id,name:it.name||ri.name,src:inp}:{drive:it.parentReference.driveId,id:it.id,name:it.name,src:inp}; }
+/* 何も入力していない件(新規作成直後の既定値だけの外国人など)は、追加の対象にしない */
+function odBlank(k,x){ const d=x.data||{}, def=k==='wk'?newWorkerData():{}; return !Object.keys(d).some(q=>!emptyV(d[q])&&JSON.stringify(d[q])!==JSON.stringify(def[q])); }
+const odDirOf=c=>new ODDir(c.drive,c.id,'OneDrive: '+c.name);
+/* 保存できなかった変更(サインイン切れ・通信エラー)を、この端末に一時保存する。次に接続したときに OneDrive へ書き込む */
+function odPendSave(){ if(!(B.dir&&B.dir.od)) return; const a=allRecs().filter(([k,r])=>r._dirty).map(([k,r])=>({k,id:r.id,data:r.data,link:r.link||'',upd:r.upd||'',_fu:r._fu,_mt:r._mt}));
+  odPut(ODK.pend,a.length?a:null); }
+function odPendApply(){ const a=odGet(ODK.pend)||[]; a.forEach(p=>{ const c=coll(p.k); const r=c[p.id]||mk(p.k,{},'',p.id);
+  r.data=p.data||{}; r.link=p.link; r.upd=p.upd; r._fu=(p._fu===undefined?'':p._fu); r._mt=p._mt||0; r._dirty=true; }); return a.length; }
+/* 接続(local=接続前のブラウザ内のデータ。OneDrive に無い件・この端末の方が新しい件があれば、追加するか確認する) */
+async function odAttach(c,local){
+  await attach(odDirOf(c)); if(!B.dir||!B.dir.od) return false;
+  let n=odPendApply();
+  /* 接続したときにフォルダが空で、ブラウザ内のデータを移すかを attach が確認済みのときは、ここでは確認しない */
+  if(local&&S.orgs!==local.orgs&&allRecs().length){ const add=[], seen=odGet(ODK.seen)||{}; for(const k of ['org','rso','wk']){ const L=local[KINDS[k]]||{}, C=coll(k);
+      for(const id of Object.keys(L)){ const x=L[id]; if(odBlank(k,x)) continue;
+        if(seen[id]!==undefined&&seen[id]===(x.upd||'')) continue;   /* 前回 OneDrive から読んだままの件(他の方が削除した件を戻さない) */
+        const y=C[id]; if(!y||(x.upd||'')>(y.upd||'')) add.push([k,x,!!y]); } }
+    if(add.length&&confirm('この端末のブラウザ内に、OneDrive に無いデータ・OneDrive より新しいデータが '+add.length+' 件あります。\n('+add.slice(0,5).map(([k,x])=>x.data.wk_name||x.data.org_name||x.data.rso_name||'(未入力)').join('、')+(add.length>5?' ほか':'')+')\n\nOneDrive に追加(上書き)しますか?\n上書きになる件は、1件ずつ確認します。')){
+      add.forEach(([k,x])=>{ const r=coll(k)[x.id]||mk(k,{},'',x.id); r.data=x.data; r.link=x.link||''; r.upd=x.upd||new Date().toISOString(); r._fu=''; r._mt=-1; r._dirty=true; }); n+=add.length; } }
+  if(n){ await flush(); renderAll(); }
+  return true; }
+async function odConnect(c){ odPut(ODK.cfg,c); try{ const db=await idb(); db.transaction('h','readwrite').objectStore('h').delete('dir'); }catch(e){} B.pending=null; B.needPerm=false; const local={orgs:S.orgs,rsos:S.rsos,workers:S.workers};
+  try{ await odAttach(c,local); }catch(e){ B.err=e.message; setStatus(); } fillSelects(); }
+/* 画面: サインイン前の準備(アプリ登録の ID)・フォルダの選択 */
+function odDlg(html){ const ov=document.createElement('div'); ov.className='ovl'; ov.innerHTML='<div class="dlg">'+html+'</div>'; document.body.appendChild(ov); return ov; }
+function odSetup(){ const ov=odDlg('<h3>OneDrive 保存の準備</h3><p class="note">OneDrive に直接保存するには、Microsoft の「アプリ登録」で作った<b>アプリケーション (クライアント) ID</b> が必要です。管理者から聞いた ID を入れてください(この端末に記憶します)。</p><label class="f w4"><span>アプリケーション (クライアント) ID</span><input type="text" id="od_cid" placeholder="例: 12345678-abcd-...." autocomplete="off"></label><p class="note">このツールのリダイレクト URI(アプリ登録に入れるもの): <code>'+odRedir().replace(/</g,'&lt;')+'</code></p><div class="brow"><button id="od_ok">保存してサインイン</button><button class="sec" id="od_x">閉じる</button></div>');
+  ov.querySelector('#od_cid').value=odGet(ODK.cid)||'';
+  ov.querySelector('#od_x').onclick=()=>ov.remove();
+  ov.querySelector('#od_ok').onclick=()=>{ const v=ov.querySelector('#od_cid').value.trim(); if(!/^[0-9a-f-]{36}$/i.test(v)){ alert('ID の形が違います(英数字とハイフンの 36 文字です)。'); return; } odPut(ODK.cid,v); ov.remove(); odLogin(); }; }
+function odPick(){ const c=odCfg();
+  const ov=odDlg('<h3>OneDrive の保存フォルダ</h3><p class="note">次のどちらかを入れてください。</p><ul class="note"><li><b>自分の OneDrive のフォルダ</b>: フォルダ名(例 <code>※tokutei</code>。下の階層は <code>仕事/※tokutei</code>)</li><li><b>他の方の OneDrive の共有フォルダ</b>: OneDrive で「共有」→「リンクのコピー」をした URL(<b>編集可能</b>のリンク)</li></ul><label class="f w4"><span>フォルダ名 または 共有リンク</span><input type="text" id="od_in" autocomplete="off"></label><p class="note">フォルダの中に orgs・rsos・workers のフォルダが作られ、1件1ファイルで保存されます(パソコンの「保存フォルダを選択」と同じ形なので、同じフォルダを両方から使えます)。</p><p class="pwerr" id="od_er"></p><div class="brow"><button id="od_ok">このフォルダを使う</button><button class="sec" id="od_x">閉じる</button></div>');
+  const inp=ov.querySelector('#od_in'), er=ov.querySelector('#od_er'), ok=ov.querySelector('#od_ok'); inp.value=c?c.src:'※tokutei';
+  ov.querySelector('#od_x').onclick=()=>ov.remove();
+  ok.onclick=async()=>{ ok.disabled=true; er.textContent='確認中…';
+    try{ const r=await odResolve(inp.value); ov.remove(); await odConnect(r); }
+    catch(e){ er.textContent=e.message; if(e.name==='ODAuth'){ ov.remove(); odLogin(); } }
+    ok.disabled=false; }; }
+function odNeedDlg(){ if(document.getElementById('od_need')) return; const c=odCfg();
+  const ov=odDlg('<h3 id="od_need">OneDrive へのサインインが必要です</h3><p class="note">保存先は OneDrive「'+String(c&&c.name||'').replace(/</g,'&lt;')+'」です。サインインは 24 時間ごとに必要です(Microsoft の決まり)。</p><p class="note">サインインしない場合は、この端末に前回読み込んだ内容を表示します。入力した内容はこの端末にだけ保存され、次にサインインしたときに OneDrive へ追加するか確認します。</p><div class="brow"><button id="od_ok">OneDrive にサインイン</button><button class="sec" id="od_x">あとで</button></div>');
+  ov.querySelector('#od_x').onclick=()=>ov.remove(); ov.querySelector('#od_ok').onclick=()=>{ ov.remove(); odLogin(); }; }
+function odBtn(){ if(B.dir&&B.dir.od) odPick(); else if(!odCid()) odSetup(); else if(!odSignedIn()) odLogin(); else odPick(); }
+/* 起動時: サインインから戻ったときの受け取り・前回の OneDrive フォルダへの自動接続 */
+async function odStartup(){ let back=false;
+  try{ back=await odBack(); }catch(e){ alert('OneDrive へのサインインに失敗しました: '+e.message); }
+  const c=odCfg(); if(!c){ if(back){ fillSelects(); odPick(); } return back; }
+  if(!odSignedIn()){ B.odNeed=true; setStatus(); fillSelects(); odNeedDlg(); return true; }
+  const local={orgs:S.orgs,rsos:S.rsos,workers:S.workers};
+  try{ await odAttach(c,local); }catch(e){ B.err=e.message; setStatus(); }
+  fillSelects(); return true; }
+/* OneDrive から読んだ・書いた内容を、この端末にも写しておく(サインインが切れたときの表示用。どの件を読んだかも記録) */
+function odMirror(){ if(!(B.dir&&B.dir.od)) return; localSave(); const m={}; allRecs().forEach(([k,r])=>{ if(!r._dirty) m[r.id]=r.upd||''; }); odPut(ODK.seen,m); if(!allRecs().some(([k,r])=>r._dirty)) odPut(ODK.pend,null); }
+function odHooks(){ window.addEventListener('pagehide',odPendSave); document.addEventListener('visibilitychange',()=>{ if(document.hidden) odPendSave(); }); }
+
 async function pickDir(){ if(window.__TEST_DIR) return await window.__TEST_DIR(); return await window.showDirectoryPicker({mode:'readwrite',id:'tokutei'}); }
 async function attach(dir){
   B.dir=dir; B.sub={}; B.needPerm=false; B.busy='フォルダを読み込み中…'; setStatus();
@@ -1973,13 +2152,13 @@ async function attach(dir){
     if(n===0&&localHas&&confirm('このフォルダにはまだデータがありません。\nブラウザ内に保存されているデータ(外国人'+Object.keys(local.workers).length+'名・機関'+Object.keys(local.orgs).length+'社)をフォルダへ移しますか?')){
       allRecs().forEach(([k,r])=>{ r._dirty=true; r._fu=''; r._mt=0; r.upd=r.upd||new Date().toISOString(); }); await flush();
     } else { S.orgs=found.org; S.rsos=found.rso; S.workers=found.wk; S.cur=null; ensureW(); }
-    B.busy=''; B.err=''; B.saved=timeS();
+    B.busy=''; B.err=''; B.saved=timeS(); odMirror();
   }catch(e){ B.err=e.message; B.busy=''; B.dir=null; S.orgs=local.orgs; S.rsos=local.rsos; S.workers=local.workers; S.cur=local.cur; }
   setStatus(); renderAll(); }
 async function connect(){ if(!window.showDirectoryPicker&&!window.__TEST_DIR){ alert('このブラウザはフォルダ保存に対応していません。Chrome または Edge をお使いください。'); return; }
-  try{ const dir=await pickDir(); await hPut(dir); await attach(dir); }catch(e){ if(e&&e.name!=='AbortError'){ B.err=e.message; setStatus(); } } }
+  try{ const dir=await pickDir(); await hPut(dir); odPut(ODK.cfg,null); B.odNeed=false; await attach(dir); }catch(e){ if(e&&e.name!=='AbortError'){ B.err=e.message; setStatus(); } } }
 async function reconnect(){ const h=B.pending; if(!h) return connect(); try{ const p=await h.requestPermission({mode:'readwrite'}); if(p==='granted'){ B.pending=null; await attach(h); } else alert('フォルダへのアクセスが許可されませんでした。'); }catch(e){ B.err=e.message; setStatus(); } }
-async function disconnect(){ if(!confirm('フォルダとの接続を解除します(フォルダ内のデータは削除されません)。ブラウザ内保存に切り替えますか?')) return; if(allRecs().some(([k,r])=>r._dirty)) await flush(); B.dir=null; B.sub={}; try{const db=await idb(); db.transaction('h','readwrite').objectStore('h').delete('dir');}catch(e){} localSave(); setStatus(); renderAll(); }
+async function disconnect(){ if(!confirm('フォルダとの接続を解除します(フォルダ内のデータは削除されません)。ブラウザ内保存に切り替えますか?')) return; if(allRecs().some(([k,r])=>r._dirty)) await flush(); B.dir=null; B.sub={}; B.odNeed=false; odPut(ODK.cfg,null); odPut(ODK.pend,null); try{const db=await idb(); db.transaction('h','readwrite').objectStore('h').delete('dir');}catch(e){} localSave(); setStatus(); renderAll(); }
 
 /* v1(旧形式)からの移行 */
 function migrateV1(j){ const RK=new Set(); SCHEMA.forEach(g=>{ if(g.id==='rso') g.fields.forEach(f=>RK.add(f.k)); });
@@ -2117,8 +2296,10 @@ function fillSelects(){
   $('#odel').disabled=!w||!w.link;
   $('#ocnt').textContent=Object.keys(S.orgs).length+'社'; $('#rcnt').textContent=Object.keys(S.rsos).length+'件';
   const un=$('#uname'); if(un&&document.activeElement!==un) un.value=userName;
-  const nd=$('#nodir'); if(nd) nd.hidden=!!(window.showDirectoryPicker||window.__TEST_DIR);
-  const fb=$('#fbtn'); if(fb){ if(!(window.showDirectoryPicker||window.__TEST_DIR)){ fb.disabled=true; fb.textContent='フォルダ保存はこの端末では使えません'; } else fb.textContent=B.dir?'別のフォルダに切り替え':B.needPerm?'フォルダに再接続':'保存フォルダを選択(OneDrive等)'; $('#fsync').hidden=!B.dir; $('#fdis').hidden=!B.dir; }
+  const odOn=!!(B.dir&&B.dir.od), fsOK=!!(window.showDirectoryPicker||window.__TEST_DIR);
+  const nd=$('#nodir'); if(nd) nd.hidden=fsOK||odOn;
+  const fb=$('#fbtn'); if(fb){ fb.hidden=!fsOK; fb.textContent=(B.dir&&!odOn)?'別のフォルダに切り替え':B.needPerm?'フォルダに再接続':'パソコンのフォルダを選択'; $('#fsync').hidden=!B.dir; $('#fdis').hidden=!B.dir&&!odCfg(); }
+  const ob=$('#odbtn'); if(ob){ ob.textContent=B.odNeed?'OneDrive にサインイン':odOn?'OneDrive のフォルダを変更':'OneDrive に保存(全端末)'; ob.className=B.odNeed?'':'sec'; }
   setStatus(); }
 /* ---------- 外国人の一覧(選択画面) ----------
    人数が多いときに、表から選ぶ。検索(氏名・国籍・機関名・言語・申請の種類)、所属機関で絞込、列の見出しで並べ替え、行のクリック(または↑↓とEnter)で選択。 */
@@ -2161,13 +2342,14 @@ function openWList(){
   if(!('ontouchstart' in window)) q.focus(); }
 function buildBar(){
   const bar=$('#bar'); bar.innerHTML=
-   '<div class="brow"><b>保存先</b><span id="sstat"></span><button class="sec" id="fbtn"></button><button class="sec" id="fsync" hidden>最新に更新</button><button class="sec" id="fdis" hidden>接続解除</button><label class="un">更新者名 <input type="text" id="uname" placeholder="例: 田中" size="8"></label></div>'+
+   '<div class="brow"><b>保存先</b><span id="sstat"></span><button class="sec" id="odbtn" title="パソコン・iPad・iPhone のどれからでも、OneDrive のフォルダに直接保存します(Microsoft アカウントでサインイン)"></button><button class="sec" id="fbtn"></button><button class="sec" id="fsync" hidden>最新に更新</button><button class="sec" id="fdis" hidden>接続解除</button><label class="un">更新者名 <input type="text" id="uname" placeholder="例: 田中" size="8"></label></div>'+
    '<div class="brow"><b>外国人</b><input type="text" id="wsearch" placeholder="氏名・国籍・機関名で絞込" size="20"><select id="sw"></select><button class="sec" id="wlist" title="外国人を一覧表から選ぶ(検索・並べ替え)">一覧から選ぶ</button><span class="cnt" id="wcnt"></span><button class="sec" id="wnew">+新規</button><button class="sec" id="dup">複製</button><button class="sec" id="del">削除</button></div>'+
    '<div class="brow"><b>特定技能所属機関</b><select id="so"></select><span class="cnt" id="ocnt"></span><button class="sec" id="onew">+新規</button><button class="sec" id="odel">削除</button>'+
    '<b style="margin-left:10px">登録支援機関</b><select id="sr"></select><span class="cnt" id="rcnt"></span><button class="sec" id="rnew">+新規</button><button class="sec" id="rdel">削除</button></div>'+
-   '<p class="note warnx" id="nodir" hidden>この端末のブラウザ(iPad・iPhone の Safari 等)は、フォルダへの自動保存に対応していません。入力内容はこの端末のブラウザ内にだけ保存されます。ほかの端末(PCなど)と共有するときは、画面右(スマホでは下)の「バックアップ」で書き出し → OneDrive などに保存 → 別の端末で「読み込み」を使います。Safari は長期間開かないと保存内容が消えることがあるため、入力したらこまめに書き出してください。</p>'+
+   '<p class="note warnx" id="nodir" hidden>この端末のブラウザ(iPad・iPhone の Safari 等)は、パソコンのフォルダへの保存に対応していません。「OneDrive に保存(全端末)」を押して Microsoft アカウントでサインインすると、パソコンと同じ OneDrive のデータを直接読み書きできます。サインインしない場合、入力内容はこの端末のブラウザ内にだけ保存されます。ほかの端末(PCなど)と共有するときは、画面右(スマホでは下)の「バックアップ」で書き出し → OneDrive などに保存 → 別の端末で「読み込み」を使います。Safari は長期間開かないと保存内容が消えることがあるため、入力したらこまめに書き出してください。</p>'+
    '<p class="note" style="margin:6px 0 0">外国人は所属機関を、所属機関は(全部委託する場合の)登録支援機関を選ぶだけで、機関・登録支援機関の入力内容が書類に反映されます。</p>';
   $('#fbtn').onclick=()=>{ if(B.needPerm&&!B.dir) reconnect(); else connect(); };
+  $('#odbtn').onclick=odBtn;
   $('#fsync').onclick=()=>syncDir(true); $('#fdis').onclick=disconnect;
   $('#uname').oninput=e=>{ userName=e.target.value; try{localStorage.setItem('tokutei_user',userName);}catch(_){} };
   $('#wsearch').oninput=e=>{ wq=e.target.value.trim(); fillSelects(); };
@@ -3123,6 +3305,7 @@ async function startup(){
   try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist(); }catch(e){}
   load(); buildBar(); renderAll();
   if(window.__TEST_DIR&&window.__AUTO_CONNECT){ await attach(await window.__TEST_DIR()); return; }
+  if(await odStartup()) return;
   const h=await hGet(); if(h&&window.showDirectoryPicker){ try{ const p=await h.queryPermission({mode:'readwrite'}); if(p==='granted'){ await attach(h); } else { B.pending=h; B.needPerm=true; setStatus(); fillSelects(); } }catch(e){ B.pending=h; B.needPerm=true; fillSelects(); } }
 }
 function init(){
@@ -3134,6 +3317,7 @@ function init(){
   window.addEventListener('focus',()=>{ if(B.dir&&Date.now()-B.lastSync>15000) syncDir(false); });
   document.addEventListener('visibilitychange',()=>{ if(document.hidden){ if(allRecs().some(([k,r])=>r._dirty)) flush(); } else if(B.dir&&Date.now()-B.lastSync>15000) syncDir(false); });
   window.addEventListener('beforeunload',e=>{ if(allRecs().some(([k,r])=>r._dirty)){ flush(); e.preventDefault(); e.returnValue=''; } });
+  odHooks();
   window.__tk={S,B,flush,syncDir,attach,connect};
 }
 document.addEventListener('DOMContentLoaded',init);
