@@ -83,6 +83,41 @@ body.pvon #pv{display:flex}body.pvon{padding-right:min(580px,46vw)}
 @media(max-width:900px){#pv{top:auto;left:0;width:auto;height:46vh;border-left:0;border-top:1px solid var(--line,#ccd)}body.pvon{padding-right:0;padding-bottom:46vh}}
 /* 書類プレビューの全画面表示 */
 body.pvfull #pv{top:0!important;left:0!important;right:0!important;bottom:0!important;width:auto!important;height:auto!important;border:0!important;z-index:60}
+
+/* ---------- 支援記録・期限アラート(CRM) ---------- */
+#crmbtn{margin-left:6px}
+.crm-n{display:inline-block;min-width:1.6em;padding:0 5px;border-radius:10px;background:#d97706;color:#fff;font-size:12px;text-align:center;margin-left:4px}
+.crm-n.over{background:#c0262d}
+#crm:empty{display:none}
+#crm{contain:inline-size;min-width:0}
+#crm summary{cursor:pointer;line-height:1.9}
+#crm button.pri,.crm-ed button.pri{width:auto;margin-top:0}
+.crm-c{display:inline-block;padding:0 7px;border-radius:10px;font-size:12px;border:1px solid var(--line);white-space:nowrap;line-height:1.7}
+.crm-c.over{background:#fde2e1;color:#9b1c1c;border-color:#f3b0ad}
+.crm-c.soon{background:#fff1d6;color:#8a4b00;border-color:#f2c779}
+.crm-c.info{background:#eef1f6;color:#475467}
+.crm-c.ok{background:#e7f6ec;color:#1e6b3a;border-color:#b6e2c4}
+@media (prefers-color-scheme:dark){.crm-c.over{background:#4a1d1f;color:#ffb4b0}.crm-c.soon{background:#45330f;color:#ffd58a}.crm-c.info{background:#262d3a;color:#c3ccda}.crm-c.ok{background:#173524;color:#9fe0b6}}
+.crm-body{margin-top:8px}
+.crm-al{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+.crm-a{padding:5px 8px;border-radius:6px;border-left:4px solid var(--line);background:rgba(127,127,127,.06);font-size:13px}
+.crm-a.over{border-left-color:#c0262d}.crm-a.soon{border-left-color:#d97706}.crm-a.ok{border-left-color:#2f9e5b}
+.crm-a .d{font-weight:600}.crm-a .m{color:var(--mut)}
+.crm-zai{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:13px}
+.crm-zai input[type=date]{margin-left:4px}
+.crm-tabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 6px}
+button.sm{padding:4px 9px;font-size:12px}
+.crm-t td.tx{white-space:normal;min-width:12em;max-width:28em}
+.crm-t tbody tr{cursor:pointer}
+.crm-t tr.lv-over td:first-child{box-shadow:inset 3px 0 0 #c0262d}
+.crm-tw{max-height:44vh}
+.crm-kf{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin:0 0 8px}
+.crm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px 12px}
+.crm-f{display:flex;flex-direction:column;font-size:13px;gap:2px}
+.crm-f.wide{grid-column:1/-1}
+.crm-f input,.crm-f select,.crm-f textarea{font:inherit;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);width:100%}
+.crm-dlg{max-width:1100px}
+.crm-dlg .wl-tools select{width:auto;max-width:100%;flex:0 1 auto}
 </style>
 <!-- ---------- パスワード画面(簡易。GitHub 上のファイルを直接見れば中身は読める) ---------- -->
 <style>html.pwlock body>*:not(#pwgate){display:none!important}
@@ -112,10 +147,11 @@ else{er.textContent='パスワードが違います。';inp.select()}
 }).catch(function(){er.textContent='確認できませんでした。'}).then(function(){bt.disabled=false})})});
 })();</script>
 </head><body>
-<header><h1>特定技能 入管書類作成 <button class="sec" id="pvbtn" type="button">書類プレビュー</button></h1><small>マスタを入力 → 国籍に応じた言語併記の様式に差し込み → Word(docx)・Excel(提出書類一覧表)で出力</small></header>
+<header><h1>特定技能 入管書類作成 <button class="sec" id="pvbtn" type="button">書類プレビュー</button><button class="sec" id="crmbtn" type="button" title="定期面談・届出・在留期間の期限">期限アラート</button></h1><small>マスタを入力 → 国籍に応じた言語併記の様式に差し込み → Word(docx)・Excel(提出書類一覧表)で出力</small></header>
 <div id="pv"><div class="ph"><b>書類プレビュー</b><span id="pvtabs"></span><button class="sec" id="pvfs" type="button" style="margin-left:auto" title="プレビューを画面全体に表示(Esc で戻る)">全画面</button><button class="sec" id="pvx" type="button">閉じる</button></div><div class="pst" id="pvst"></div><div id="pvb"></div></div>
 <main><section>
 <div class="card" id="bar"></div>
+<div class="card" id="crm"></div>
 <div class="card" id="scope"></div>
 <div class="card" id="form"></div>
 </section>
@@ -2978,7 +3014,206 @@ function showDlList(out,msg,ng){ const box=$('#dllist'); if(!box) return; DLURLS
 function migrateSpE(){ Object.values(S.orgs).forEach(o=>{ const r=o.link&&S.rsos[o.link]; if(!r) return; const ks=['sp_e_name','sp_e_name_en','sp_e_name_ne']; if(!ks.some(k=>!emptyV(o.data[k]))) return;
     if(ks.every(k=>emptyV(r.data['rs_'+k.slice(3)]))){ ks.forEach(k=>{ if(!emptyV(o.data[k])) r.data['rs_'+k.slice(3)]=o.data[k]; }); touch('rso',r); }
     ks.forEach(k=>{ delete o.data[k]; }); touch('org',o); }); }
-function renderAll(){ migrateSpE(); ensureW(); renderTop(); renderScope(); renderForm(); renderOut(); renderImx(); }
+/* ---------- 支援記録・期限アラート(CRM) ----------
+   外国人ごと: w.data._crm = [{id,ty:'iv'|'cs'|'ev',...}](定期面談・相談対応・随時届出の事由)
+               w.data._crm_off = 管理対象外にした日(退職・帰国等。空欄=管理中) / w.data._crm_zf = {exp:満了日, d:更新等の申請日}
+   機関ごと:   o.data._crm_rep = {'2027':{d:提出日}|{na:1}}(定期届出。キーは提出する年。対象期間は前年4/1〜その年3/31)
+   期限の規則(運用要領等の記載に基づく私の対応付け): 定期面談=前回から3か月(記録がなければ入国日/契約開始日から)、
+   随時届出=事由の発生日から14日、定期届出=毎年4/1〜5/31、在留期間の満了日=90日前から表示 */
+const CRM=(function(){
+  const IV_SOON=14, ZAI_SOON=90, EV_DAYS=14, REP_PRE=30;
+  const EVK=[['ct_chg','雇用契約の変更'],['ct_end','雇用契約の終了'],['ct_new','新たな雇用契約の締結'],['sp_chg','支援計画の変更'],['sc_new','登録支援機関との支援委託契約の締結'],['sc_chg','支援委託契約の変更'],['sc_end','支援委託契約の終了'],['diff','受入れ困難(行方不明・死亡・自己都合退職等)'],['ng','基準不適合・不正行為等'],['sp_ng','支援計画の実施困難'],['oth','その他']];
+  const CSC=[['work','業務・職場'],['wage','賃金・労働時間'],['life','生活'],['house','住居'],['health','健康・医療'],['proc','手続(在留・税・年金・保険等)'],['human','人間関係・ハラスメント'],['other','その他']];
+  const DEF={
+    iv:{n:'定期面談',f:[['date','面談日','date',1],['who','面談の対象','sel',0,[['wk','外国人本人'],['sv','監督する立場の者'],['both','本人と監督者']]],['how','方法','sel',0,[['face','対面'],['online','オンライン']]],['staff','面談担当者'],['interp','通訳者'],['issue','問題の有無','sel',0,[['no','なし'],['yes','あり']]],['note','内容・結果','ta'],['act','対応・措置','ta']]},
+    cs:{n:'相談・苦情',f:[['date','受付日','date',1],['via','受付方法','sel',0,[['face','対面'],['tel','電話'],['mail','メール'],['sns','SNS・チャット'],['oth','その他']]],['cat','分類','sel',0,CSC],['staff','対応者'],['note','相談の内容','ta'],['act','対応内容','ta'],['st','状況','sel',0,[['open','対応中'],['done','完了']]],['done','完了日','date']]},
+    ev:{n:'随時届出',f:[['kind','届出の事由','sel',1,EVK],['date','事由の発生日','date',1],['filed','届出日(届出済みなら入力)','date'],['how','届出方法','sel',0,[['e','電子届出システム'],['win','窓口'],['post','郵送']]],['note','メモ','ta']]}
+  };
+  const E=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const p2=n=>('0'+n).slice(-2);
+  const iso=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+  const today=()=>window.__CRM_TODAY||iso(new Date());
+  const pd=s=>{ const m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(s||'')); return m?new Date(+m[1],+m[2]-1,+m[3]):null; };
+  const ok=s=>!!pd(s);
+  const addM=(s,n)=>{ const d=pd(s); if(!d) return ''; const day=d.getDate(); const t=new Date(d.getFullYear(),d.getMonth()+n,1); const last=new Date(t.getFullYear(),t.getMonth()+1,0).getDate(); t.setDate(Math.min(day,last)); return iso(t); };
+  const addD=(s,n)=>{ const d=pd(s); if(!d) return ''; d.setDate(d.getDate()+n); return iso(d); };
+  const diff=(a,b)=>Math.round((pd(a)-pd(b))/86400000);   // a-b(日)
+  const fmt=s=>ok(s)?s.replace(/-/g,'/'):'';
+  const lab=(o,v)=>{ const x=(o||[]).find(z=>z[0]===v); return x?x[1]:(v||''); };
+  const recs=w=>Array.isArray(w.data._crm)?w.data._crm:[];
+  const active=w=>!w.data._crm_off;
+  const wName=w=>w.data.wk_name||'(氏名未入力)';
+  const orgOf=w=>w.link?S.orgs[w.link]||null:null;
+  const oName=o=>o?(o.data.org_name||'(機関名未入力)'):'機関未設定';
+  const lv=(days,soon)=>days<0?'over':days<=soon?'soon':'ok';
+
+  /* 外国人1人分の期限 */
+  function wAlerts(w){ const t=today(), out=[], R=recs(w), d=w.data;
+    if(!active(w)) return out;
+    const base={w:w.id,who:wName(w),org:oName(orgOf(w)),orgId:w.link||''};
+    // 定期面談
+    const ivs=R.filter(r=>r.ty==='iv'&&ok(r.date)).map(r=>r.date).sort(); const last=ivs[ivs.length-1];
+    if(last){ const due=addM(last,3), dd=diff(due,t); out.push(Object.assign({k:'iv',t:'定期面談',due,days:dd,lv:lv(dd,IV_SOON),msg:'前回 '+fmt(last)+' から3か月'},base)); }
+    else { const st=[['wk_entry_date','入国日'],['ct_start','契約開始日'],['ct_entry','入国予定日']].find(x=>ok(d[x[0]])&&diff(t,d[x[0]])>=0);
+      if(st){ const due=addM(d[st[0]],3), dd=diff(due,t); out.push(Object.assign({k:'iv',t:'定期面談',due,days:dd,lv:lv(dd,IV_SOON),msg:'面談の記録なし('+st[1]+' '+fmt(d[st[0]])+' から3か月)'},base)); }
+      else out.push(Object.assign({k:'iv',t:'定期面談',due:'',days:null,lv:'info',msg:'面談の記録なし(入国日・契約開始日も未入力のため期限を計算できません)'},base)); }
+    // 随時届出(届出日が空欄の事由)
+    R.filter(r=>r.ty==='ev'&&ok(r.date)&&!ok(r.filed)).forEach(r=>{ const due=addD(r.date,EV_DAYS), dd=diff(due,t);
+      out.push(Object.assign({k:'ev',t:'随時届出',due,days:dd,lv:dd<0?'over':'soon',msg:lab(DEF.ev.f[0][4],r.kind)+'(発生日 '+fmt(r.date)+')',rid:r.id},base)); });
+    // 相談(対応中)
+    R.filter(r=>r.ty==='cs'&&r.st!=='done').forEach(r=>{ out.push(Object.assign({k:'cs',t:'相談対応中',due:'',days:ok(r.date)?-diff(t,r.date):null,lv:'info',msg:lab(CSC,r.cat)+(ok(r.date)?'(受付 '+fmt(r.date)+'、'+diff(t,r.date)+'日経過)':''),rid:r.id},base)); });
+    // 在留期間の満了日
+    const ex=d.im_c_t; if(ok(ex)){ const zf=d._crm_zf&&d._crm_zf.exp===ex&&ok(d._crm_zf.d)?d._crm_zf.d:''; const dd=diff(ex,t);
+      if(!zf&&dd<=ZAI_SOON) out.push(Object.assign({k:'zai',t:'在留期間満了',due:ex,days:dd,lv:dd<0?'over':'soon',msg:dd<0?'在留期間の満了日を過ぎています(申請済みなら「申請日」を入力)':'満了日の'+ZAI_SOON+'日前以内。更新等の申請の準備'},base));
+      else if(!zf) out.push(Object.assign({k:'zai',t:'在留期間満了',due:ex,days:dd,lv:'ok',msg:'満了日まで'+dd+'日'},base)); }
+    else out.push(Object.assign({k:'zai',t:'在留期間満了',due:'',days:null,lv:'info',msg:'在留期間の満了日が未入力'},base));
+    return out; }
+
+  /* 定期届出(機関ごと) */
+  function repWin(){ const t=pd(today()); const y=t.getFullYear(); const Y0=t.getMonth()>=3?y:y-1; const W=[Y0]; if(diff(y+'-04-01',today())>0&&diff(y+'-04-01',today())<=REP_PRE) W.push(y); return [...new Set(W)]; }
+  function oAlerts(o){ const out=[]; const ws=Object.values(S.workers).filter(w=>w.link===o.id&&active(w)); if(!ws.length) return out; const rep=o.data._crm_rep||{};
+    repWin().forEach(Y=>{ const r=rep[Y]; if(r&&(r.na||ok(r.d))) return; const st=Y+'-04-01', due=Y+'-05-31', dd=diff(due,today()), before=diff(st,today())>0;
+      out.push({k:'rep',t:'定期届出',o:o.id,who:oName(o),org:oName(o),orgId:o.id,y:Y,due,days:dd,lv:dd<0?'over':'soon',msg:(Y-1)+'年4月〜'+Y+'年3月分('+(before?Y+'年4月1日から提出':'提出期間 '+Y+'/4/1〜5/31')+'、管理中の外国人'+ws.length+'名)'}); });
+    return out; }
+
+  function all(){ const a=[]; Object.values(S.workers).forEach(w=>a.push(...wAlerts(w))); Object.values(S.orgs).forEach(o=>a.push(...oAlerts(o)));
+    const rk={over:0,soon:1,info:2,ok:3}; a.sort((x,y)=>rk[x.lv]-rk[y.lv]||((x.days==null)-(y.days==null))||(x.days-y.days)||x.who.localeCompare(y.who,'ja')); return a; }
+  const LVN={over:'期限切れ',soon:'期限間近',info:'要確認',ok:'余裕あり'};
+
+  /* 記録の編集ダイアログ */
+  function editDlg(w,ty,rec,done){ const D=DEF[ty], r=Object.assign({},rec||{});
+    if(!rec){ if(D.f.some(f=>f[0]==='date')) r.date=today(); if(ty==='cs') r.st='open'; if(ty==='iv'){ r.who='wk'; r.how='face'; r.issue='no'; } }
+    const ov=document.createElement('div'); ov.className='ovl';
+    const fe=f=>{ const [k,l,tp,rq,o]=f, v=r[k]==null?'':r[k], id='crm_f_'+k;
+      let inp; if(tp==='date') inp='<input type="date" id="'+id+'" value="'+E(v)+'">';
+      else if(tp==='sel') inp='<select id="'+id+'"><option value="">(選択)</option>'+o.map(x=>'<option value="'+x[0]+'"'+(x[0]===v?' selected':'')+'>'+E(x[1])+'</option>').join('')+'</select>';
+      else if(tp==='ta') inp='<textarea id="'+id+'" rows="3">'+E(v)+'</textarea>';
+      else inp='<input type="text" id="'+id+'" value="'+E(v)+'">';
+      return '<label class="crm-f'+(tp==='ta'?' wide':'')+'"><span>'+E(l)+(rq?' *':'')+'</span>'+inp+'</label>'; };
+    ov.innerHTML='<div class="dlg crm-ed" role="dialog" aria-label="'+E(D.n)+'"><h3>'+E(D.n)+'の'+(rec?'編集':'記録')+' — '+E(wName(w))+'</h3><div class="crm-grid">'+D.f.map(fe).join('')+'</div>'+
+      (ty==='ev'?'<p class="note">届出の期限は、事由の発生日から14日以内として計算します。届出日を入れると期限アラートから外れます。</p>':'')+
+      '<p class="crm-err warn" hidden></p><div class="row" style="margin-top:10px"><button class="pri" data-a="ok">保存</button><button class="sec" data-a="x">キャンセル</button>'+(rec?'<button class="sec" data-a="del" style="margin-left:auto">削除</button>':'')+'</div></div>';
+    document.body.appendChild(ov);
+    const close=()=>{ ov.remove(); document.removeEventListener('keydown',key,true); };
+    const key=e=>{ if(e.key==='Escape'){ e.stopPropagation(); close(); } }; document.addEventListener('keydown',key,true);
+    ov.addEventListener('click',e=>{ if(e.target===ov) close(); const a=e.target.closest&&e.target.closest('button[data-a]'); if(!a) return; const act=a.dataset.a;
+      if(act==='x') return close();
+      const arr=recs(w).slice();
+      if(act==='del'){ if(!confirm('この記録を削除しますか?(元に戻せません)')) return; w.data._crm=arr.filter(x=>x.id!==rec.id); touch('wk',w); close(); done(); return; }
+      D.f.forEach(f=>{ const el=ov.querySelector('#crm_f_'+f[0]); r[f[0]]=el?el.value.trim():''; });
+      const miss=D.f.filter(f=>f[3]&&!r[f[0]]).map(f=>f[1]); const er=ov.querySelector('.crm-err');
+      if(miss.length){ er.hidden=false; er.textContent='入力してください: '+miss.join('・'); return; }
+      if(ty==='cs'&&r.st==='done'&&!r.done) r.done=today();
+      if(rec){ const i=arr.findIndex(x=>x.id===rec.id); arr[i]=Object.assign({},r,{id:rec.id,ty}); } else arr.push(Object.assign({},r,{id:uid('c'),ty,at:new Date().toISOString(),by:userName||''}));
+      w.data._crm=arr; touch('wk',w); close(); done(); });
+    setTimeout(()=>{ const f=ov.querySelector('input,select'); if(f&&!('ontouchstart' in window)) f.focus(); },0); }
+
+  /* 外国人ごとのカード */
+  const open={c:false,tab:'iv'};
+  function card(){ const host=$('#crm'); if(!host) return; const w=curW(); if(!w){ host.innerHTML=''; return; }
+    const A=wAlerts(w), R=recs(w), d=w.data; const o=orgOf(w); const oa=o?oAlerts(o):[];
+    const cnt=[...A,...oa].filter(a=>a.lv==='over'||a.lv==='soon');
+    const chip=a=>'<span class="crm-c '+a.lv+'">'+E(a.t)+(a.due?' '+fmt(a.due):'')+(a.days!=null&&a.lv!=='info'?'('+(a.days<0?-a.days+'日超過':'あと'+a.days+'日')+')':'')+'</span>';
+    const rows=ty=>{ const L=R.filter(r=>r.ty===ty).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+      if(!L.length) return '<p class="note">記録はありません。</p>';
+      const F=DEF[ty].f, cols=ty==='iv'?['date','who','how','staff','issue','note']:ty==='cs'?['date','cat','note','act','st']:['kind','date','filed','how','note'];
+      return '<div class="wl-wrap crm-tw"><table class="wl crm-t"><thead><tr>'+cols.map(k=>'<th>'+E(F.find(f=>f[0]===k)[1].replace(/\(.*$/,''))+'</th>').join('')+(ty==='ev'?'<th>期限</th>':'')+'</tr></thead><tbody>'+
+        L.map(r=>'<tr data-id="'+r.id+'">'+cols.map(k=>{ const f=F.find(x=>x[0]===k); let v=r[k]||''; if(f[2]==='date') v=fmt(v); else if(f[2]==='sel') v=lab(f[4],v); return '<td'+(f[2]==='ta'?' class="tx"':'')+'>'+E(v)+'</td>'; }).join('')+
+        (ty==='ev'?'<td>'+(ok(r.filed)?'届出済み':ok(r.date)?(e=>'<span class="crm-c '+(diff(e,today())<0?'over':'soon')+'">'+fmt(e)+'</span>')(addD(r.date,EV_DAYS)):'')+'</td>':'')+'</tr>').join('')+'</tbody></table></div><p class="note" style="margin:2px 0 0">行を押すと編集できます。</p>'; };
+    const zf=d._crm_zf&&d._crm_zf.exp===d.im_c_t?d._crm_zf.d||'':'';
+    host.innerHTML='<details id="crm_d"'+(open.c?' open':'')+'><summary><b>支援記録・期限アラート</b>(定期面談・相談・届出) '+(cnt.length?cnt.map(chip).join(' '):(d._crm_off?'<span class="crm-c info">管理対象外</span>':'<span class="crm-c ok">期限の近いものはありません</span>'))+'</summary>'+
+      '<div class="crm-body">'+
+      '<div class="crm-al">'+(A.length||oa.length?[...A,...oa].map(a=>'<div class="crm-a '+a.lv+'"><b>'+E(a.t)+'</b> '+(a.due?'期限 '+fmt(a.due)+' ':'')+(a.days!=null&&a.lv!=='info'?'<span class="d">'+(a.days<0?-a.days+'日超過':'あと'+a.days+'日')+'</span> ':'')+'<span class="m">'+E(a.msg)+'</span>'+(a.k==='rep'?' <button class="sec sm" data-rep="'+a.y+'">提出済みにする</button>':'')+'</div>').join(''):'<p class="note">管理対象外のため、期限を表示しません。</p>')+'</div>'+
+      '<div class="crm-zai"><label>在留期間の満了日 <input type="date" id="crm_exp" value="'+E(d.im_c_t||'')+'"></label><label>更新等の申請日(申請済みなら) <input type="date" id="crm_zf" value="'+E(zf)+'"'+(ok(d.im_c_t)?'':' disabled')+'></label>'+
+      '<label class="crm-off"><input type="checkbox" id="crm_off"'+(d._crm_off?' checked':'')+'> 管理対象外(退職・帰国・支援終了など)'+(d._crm_off?' '+fmt(d._crm_off):'')+'</label></div>'+
+      '<p class="note" style="margin:2px 0 8px">在留期間の満了日は、入管オンラインの「在留期間の満了日」と同じ項目です。</p>'+
+      '<div class="crm-tabs">'+['iv','cs','ev'].map(t=>'<button class="'+(open.tab===t?'pri':'sec')+' sm" data-tab="'+t+'">'+DEF[t].n+'('+R.filter(r=>r.ty===t).length+')</button>').join('')+'<button class="sec sm" data-add="'+open.tab+'" style="margin-left:auto">＋ '+DEF[open.tab].n+'を記録</button></div>'+
+      rows(open.tab)+'</div></details>';
+    const dt=host.querySelector('#crm_d'); dt.addEventListener('toggle',()=>{ open.c=dt.open; });
+    const redraw=()=>{ card(); badge(); };
+    host.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ open.tab=b.dataset.tab; card(); });
+    host.querySelector('[data-add]').onclick=()=>editDlg(w,open.tab,null,redraw);
+    host.querySelectorAll('.crm-t tbody tr').forEach(tr=>tr.onclick=()=>{ const r=recs(w).find(x=>x.id===tr.dataset.id); if(r) editDlg(w,r.ty,r,redraw); });
+    host.querySelectorAll('[data-rep]').forEach(b=>b.onclick=()=>{ if(repDone(o,b.dataset.rep)) redraw(); });
+    host.querySelector('#crm_exp').onchange=e=>{ w.data.im_c_t=e.target.value; touch('wk',w); redraw(); };
+    host.querySelector('#crm_zf').onchange=e=>{ const v=e.target.value; if(v) w.data._crm_zf={exp:w.data.im_c_t,d:v}; else delete w.data._crm_zf; touch('wk',w); redraw(); };
+    host.querySelector('#crm_off').onchange=e=>{ if(e.target.checked) w.data._crm_off=today(); else delete w.data._crm_off; touch('wk',w); redraw(); };
+  }
+  function repDone(o,Y,na){ if(!o) return false; const v=na?'':prompt(o.data.org_name+' の定期届出('+(Y-1)+'年4月〜'+Y+'年3月分)の提出日を入力してください(YYYY-MM-DD)',today()); if(!na&&v==null) return false;
+    if(!na&&!ok(v)){ alert('日付は 2026-05-20 の形で入力してください。'); return false; }
+    const rep=Object.assign({},o.data._crm_rep||{}); rep[Y]=na?{na:1}:{d:v}; o.data._crm_rep=rep; touch('org',o); return true; }
+
+  /* ヘッダーのボタン(件数) */
+  function badge(){ const b=$('#crmbtn'); if(!b) return; const a=all(); const ov=a.filter(x=>x.lv==='over').length, so=a.filter(x=>x.lv==='soon').length;
+    b.innerHTML='期限アラート'+(ov+so?' <span class="crm-n'+(ov?' over':'')+'">'+(ov+so)+'</span>':''); b.title='期限切れ '+ov+'件・期限間近 '+so+'件'; }
+
+  /* 全体の一覧 */
+  const F={org:'',k:{iv:1,ev:1,zai:1,rep:1,cs:1},lv:'due'};
+  function board(){ const orgs=Object.values(S.orgs).sort((a,b)=>(a.data.org_name||'￿').localeCompare(b.data.org_name||'￿','ja'));
+    const ov=document.createElement('div'); ov.className='ovl';
+    ov.innerHTML='<div class="dlg crm-dlg" role="dialog" aria-label="期限アラート"><h3>期限アラート(全員) <span class="cnt" id="cb_cnt"></span></h3>'+
+      '<div class="wl-tools"><select id="cb_org"><option value="">所属機関: すべて</option>'+orgs.map(o=>'<option value="'+o.id+'"'+(F.org===o.id?' selected':'')+'>'+E(o.data.org_name||'(機関名未入力)')+'</option>').join('')+'<option value="-"'+(F.org==='-'?' selected':'')+'>機関未設定</option></select>'+
+      '<select id="cb_lv"><option value="due"'+(F.lv==='due'?' selected':'')+'>期限切れ・期限間近・要確認</option><option value="over"'+(F.lv==='over'?' selected':'')+'>期限切れのみ</option><option value="all"'+(F.lv==='all'?' selected':'')+'>すべて(期限に余裕があるものも)</option></select>'+
+      '<button class="sec" id="cb_x">閉じる</button></div>'+
+      '<div class="crm-kf">'+[['iv','定期面談'],['ev','随時届出'],['zai','在留期間満了'],['rep','定期届出'],['cs','相談対応中']].map(k=>'<label><input type="checkbox" data-k="'+k[0]+'"'+(F.k[k[0]]?' checked':'')+'> '+k[1]+'</label>').join('')+'</div>'+
+      '<div class="wl-wrap"><table class="wl crm-t"><thead><tr><th>状態</th><th>区分</th><th>外国人・機関</th><th class="hm">所属機関</th><th>期限</th><th>残り</th><th>内容</th></tr></thead><tbody></tbody></table></div>'+
+      '<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button class="sec" id="cb_xl">Excel一覧を書き出す(表示中の機関)</button><button class="sec" id="cb_rep">表示中の定期届出をまとめて提出済みにする</button></div>'+
+      '<p class="note" style="margin:6px 0 0">外国人の行を押すと、その人を選んで「支援記録・期限アラート」欄を開きます。定期届出の行のボタンで提出済み・対象外にできます。期限の目安: 定期面談=前回から3か月(2週間前から表示)、随時届出=事由の発生日から14日、定期届出=毎年4月1日〜5月31日(3月から表示)、在留期間=満了日の90日前から表示。期限の規則は運用要領等の記載に基づく目安で、個別の事情による例外は判定していません。</p></div>';
+    document.body.appendChild(ov); const tb=ov.querySelector('tbody');
+    const rowsF=()=>all().filter(a=>F.k[a.k]&&(!F.org||(F.org==='-'?!a.orgId:a.orgId===F.org))&&(F.lv==='all'||(F.lv==='over'?a.lv==='over':a.lv!=='ok')));
+    const draw=()=>{ const L=rowsF();
+      tb.innerHTML=L.map(a=>'<tr class="lv-'+a.lv+'"'+(a.w?' data-w="'+a.w+'"':'')+'><td><span class="crm-c '+a.lv+'">'+LVN[a.lv]+'</span></td><td>'+E(a.t)+'</td><td class="nm">'+E(a.who)+'</td><td class="hm">'+E(a.k==='rep'?'':a.org)+'</td><td>'+fmt(a.due)+'</td><td>'+(a.days==null||a.k==='cs'?'':a.days<0?-a.days+'日超過':a.days+'日')+'</td><td class="tx">'+E(a.msg)+(a.k==='rep'?' <button class="sec sm" data-o="'+a.o+'" data-y="'+a.y+'">提出済み</button><button class="sec sm" data-o="'+a.o+'" data-y="'+a.y+'" data-na="1">対象外</button>':'')+'</td></tr>').join('')||'<tr><td colspan="7" style="cursor:default">該当するものはありません</td></tr>';
+      const a=all(); ov.querySelector('#cb_cnt').textContent='表示 '+L.length+'件(全体: 期限切れ '+a.filter(x=>x.lv==='over').length+'・期限間近 '+a.filter(x=>x.lv==='soon').length+')'; };
+    const close=()=>{ ov.remove(); document.removeEventListener('keydown',key,true); badge(); };
+    const key=e=>{ if(e.key==='Escape'&&!document.querySelector('.ovl .crm-grid')){ e.stopPropagation(); close(); } }; document.addEventListener('keydown',key,true);
+    ov.addEventListener('click',e=>{ if(e.target===ov) return close();
+      const b=e.target.closest&&e.target.closest('button[data-o]'); if(b){ e.stopPropagation(); if(repDone(S.orgs[b.dataset.o],b.dataset.y,!!b.dataset.na)) { draw(); badge(); } return; }
+      const tr=e.target.closest&&e.target.closest('tr[data-w]'); if(tr&&S.workers[tr.dataset.w]){ S.cur=tr.dataset.w; open.c=true; if(!B.dir) localSave(); close(); renderAll(); const c=$('#crm'); if(c) c.scrollIntoView({behavior:'smooth',block:'start'}); } });
+    ov.querySelector('#cb_x').onclick=close;
+    ov.querySelector('#cb_org').onchange=e=>{ F.org=e.target.value; draw(); };
+    ov.querySelector('#cb_lv').onchange=e=>{ F.lv=e.target.value; draw(); };
+    ov.querySelectorAll('.crm-kf input').forEach(c=>c.onchange=()=>{ F.k[c.dataset.k]=c.checked?1:0; draw(); });
+    ov.querySelector('#cb_rep').onclick=()=>{ const L=rowsF().filter(a=>a.k==='rep'); if(!L.length){ alert('表示中の定期届出はありません。'); return; }
+      const v=prompt('表示中の定期届出 '+L.length+'件('+[...new Set(L.map(a=>a.who))].slice(0,5).join('、')+(L.length>5?' ほか':'')+')を提出済みにします。提出日を入力してください(YYYY-MM-DD)',today()); if(v==null) return; if(!ok(v)){ alert('日付は 2026-05-20 の形で入力してください。'); return; }
+      L.forEach(a=>{ const o=S.orgs[a.o]; if(!o) return; const rep=Object.assign({},o.data._crm_rep||{}); rep[a.y]={d:v}; o.data._crm_rep=rep; touch('org',o); }); draw(); badge(); };
+    ov.querySelector('#cb_xl').onclick=()=>exportXl(F.org).catch(er=>alert('書き出しに失敗しました: '+er.message));
+    draw(); }
+
+  /* Excel 一覧(ツールが作る一覧表。入管の様式ではない) */
+  async function exportXl(org){ const X=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'');
+    const col=i=>{ let s=''; i++; while(i){ const m=(i-1)%26; s=String.fromCharCode(65+m)+s; i=(i-m-1)/26; } return s; };
+    const inOrg=w=>!org||(org==='-'?!w.link:w.link===org);
+    const ws=Object.values(S.workers).filter(inOrg).sort((a,b)=>wName(a).localeCompare(wName(b),'ja'));
+    const sheet=(hdr,rows,wid)=>{ let x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>'+wid.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols><sheetData>';
+      [hdr].concat(rows).forEach((r,ri)=>{ x+='<row r="'+(ri+1)+'">'+r.map((v,ci)=>'<c r="'+col(ci)+(ri+1)+'" t="inlineStr"'+(ri===0?' s="1"':' s="2"')+'><is><t xml:space="preserve">'+X(v)+'</t></is></c>').join('')+'</row>'; });
+      return x+'</sheetData>'+(rows.length?'<autoFilter ref="A1:'+col(hdr.length-1)+(rows.length+1)+'"/>':'')+'</worksheet>'; };
+    const wb=w=>[wName(w),w.data.wk_nat||'',oName(orgOf(w))];
+    const A=all().filter(a=>!org||(org==='-'?!a.orgId:a.orgId===org));
+    const S1=sheet(['状態','区分','外国人・機関','所属機関','期限','残り日数','内容'],A.map(a=>[LVN[a.lv],a.t,a.who,a.k==='rep'?'':a.org,fmt(a.due),a.days==null||a.k==='cs'?'':String(a.days),a.msg]),[10,14,22,24,12,10,60]);
+    const rs=ty=>{ const o=[]; ws.forEach(w=>recs(w).filter(r=>r.ty===ty).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))).forEach(r=>o.push([...wb(w),...DEF[ty].f.map(f=>f[2]==='date'?fmt(r[f[0]]):f[2]==='sel'?lab(f[4],r[f[0]]):(r[f[0]]||''))]))); return o; };
+    const H=ty=>['外国人氏名','国籍・地域','所属機関',...DEF[ty].f.map(f=>f[1].replace(/\(.*$/,''))], Wd=ty=>[22,12,24,...DEF[ty].f.map(f=>f[2]==='ta'?40:14)];
+    const S2=sheet(H('iv'),rs('iv'),Wd('iv')), S3=sheet(H('cs'),rs('cs'),Wd('cs'));
+    const S4=sheet([...H('ev'),'届出の期限'],(()=>{ const o=[]; ws.forEach(w=>recs(w).filter(r=>r.ty==='ev').sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))).forEach(r=>o.push([...wb(w),...DEF.ev.f.map(f=>f[2]==='date'?fmt(r[f[0]]):f[2]==='sel'?lab(f[4],r[f[0]]):(r[f[0]]||'')),ok(r.date)?fmt(addD(r.date,EV_DAYS)):'']))); return o; })(),[...Wd('ev'),12]);
+    const os=Object.values(S.orgs).filter(o=>!org||o.id===org).sort((a,b)=>oName(a).localeCompare(oName(b),'ja'));
+    const S5=sheet(['所属機関','提出する年','対象期間','状況','提出日'],(()=>{ const o=[]; os.forEach(g=>{ const rep=g.data._crm_rep||{}; const ys=new Set([...Object.keys(rep).map(Number),...(Object.values(S.workers).some(w=>w.link===g.id&&active(w))?repWin():[])]); [...ys].sort().forEach(Y=>{ const r=rep[Y]||{}; o.push([oName(g),Y+'年',(Y-1)+'/4/1〜'+Y+'/3/31',r.na?'対象外':ok(r.d)?'提出済み':'未提出',fmt(r.d||'')]); }); }); return o; })(),[24,10,22,10,12]);
+    const S6=sheet(['外国人氏名','国籍・地域','所属機関','在留期間の満了日','更新等の申請日','管理対象外にした日','最後の定期面談','次の面談期限'],ws.map(w=>{ const iv=recs(w).filter(r=>r.ty==='iv'&&ok(r.date)).map(r=>r.date).sort().pop()||''; const zf=w.data._crm_zf&&w.data._crm_zf.exp===w.data.im_c_t?w.data._crm_zf.d:''; return [...wb(w),fmt(w.data.im_c_t),fmt(zf),fmt(w.data._crm_off||''),fmt(iv),iv?fmt(addM(iv,3)):'']; }),[22,12,24,16,14,16,14,14]);
+    const names=['期限アラート','定期面談','相談対応','随時届出','定期届出','外国人一覧'], xs=[S1,S2,S3,S4,S5,S6];
+    const z=new JSZip();
+    z.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+xs.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('')+'</Types>');
+    z.file('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+    z.file('xl/workbook.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+names.map((n,i)=>'<sheet name="'+n+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')+'</sheets><definedNames>'+xs.map((x,i)=>{ const m=/<autoFilter ref="([A-Z]+1):([A-Z]+\d+)"/.exec(x); if(!m) return ''; const a=m[1].replace(/(\d+)/,'$$$1'), b=m[2].replace(/(\d+)/,'$$$1'); return '<definedName name="_xlnm._FilterDatabase" localSheetId="'+i+'" hidden="1">\''+names[i]+'\'!$'+a+':$'+b+'</definedName>'; }).join('')+'</definedNames></workbook>');
+    z.file('xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+xs.map((_,i)=>'<Relationship Id="rId'+(i+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join('')+'<Relationship Id="rId'+(xs.length+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+    z.file('xl/styles.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Yu Gothic"/><family val="3"/><charset val="128"/></font><font><b/><sz val="11"/><name val="Yu Gothic"/><family val="3"/><charset val="128"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF9"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFBFC6D4"/></left><right style="thin"><color rgb="FFBFC6D4"/></right><top style="thin"><color rgb="FFBFC6D4"/></top><bottom style="thin"><color rgb="FFBFC6D4"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="標準" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
+    xs.forEach((x,i)=>z.file('xl/worksheets/sheet'+(i+1)+'.xml',x));
+    const bytes=await z.generateAsync({type:'uint8array'}); const d=new Date();
+    const on=org&&org!=='-'?oName(S.orgs[org]):org==='-'?'機関未設定':'全機関';
+    dl('支援記録_期限アラート_'+fnSafe(on)+'_'+d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+'.xlsx',bytes); return bytes; }
+
+  return {card,badge,board,all,wAlerts,oAlerts,exportXl,addM,addD,repDone,DEF};
+})();
+window.CRM=CRM;
+
+function renderAll(){ migrateSpE(); ensureW(); renderTop(); CRM.card(); CRM.badge(); renderScope(); renderForm(); renderOut(); renderImx(); }
 
 /* ---------- 書類プレビュー(試作): 右側に書類の出力を表示し、マスタの項目を選ぶと、その値が入る箇所を黄色で強調する ----------
    強調の求め方: 項目の値を別の値に変えた出力と比べ、変わった所(Word=段落、Excel=セル・○)を探す。
@@ -3310,6 +3545,7 @@ async function startup(){
 }
 function init(){
   startup();
+  { const cb=$('#crmbtn'); if(cb) cb.onclick=()=>CRM.board(); }
   $('#gen-zip').onclick=()=>gen(true); $('#gen-each').onclick=()=>gen(false); { const gd=$('#gen-dir'); if(gd){ gd.hidden=!window.showDirectoryPicker; gd.onclick=()=>gen('dir'); } }
   $('#exp').onclick=exportAll; { const sb=$('#shr'); if(sb){ if(canShareFile()){ sb.hidden=false; sb.onclick=shareAll; } } } showBk();
   $('#mkin').onclick=showMaker; $('#inf').onchange=e=>{ const f=e.target.files[0]; if(f) importIntake(f); e.target.value=''; }; { const ii=$('#imxin'); if(ii) ii.onchange=e=>{ const f=e.target.files[0]; if(f) IMI.load(f); e.target.value=''; }; }
