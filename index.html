@@ -173,7 +173,7 @@ else{er.textContent='パスワードが違います。';inp.select()}
 <div id="dllist"></div>
 <h2 style="margin-top:18px">マスタ記入用紙(Excel)</h2>
 <p class="note" style="margin:0 0 6px">アプリのマスタ項目すべて(全書類分)の記入用紙です。書類・項目が増えると用紙の項目も増えます。記入後に取り込むと、マスタへ自動で入力されます。</p>
-<div class="row" style="margin-top:6px"><button class="sec" id="mkin">記入用紙を作成</button><button class="sec" id="mkorgdoc" title="特定技能所属機関の全項目を載せた表(Excel)を作成します。記入後は「記入用紙を取り込む」でマスタに反映できます">特定技能所属機関概要書を作成</button>
+<div class="row" style="margin-top:6px"><button class="sec" id="mkin">記入用紙を作成</button><button class="sec" id="mkorgdoc" title="特定技能所属機関の全項目を載せた表(Excel)を作成します。記入後は「記入用紙を取り込む」でマスタに反映できます">特定技能所属機関概要書を作成</button><button class="sec" id="mkrsodoc" title="登録支援機関の全項目を載せた表(Excel)を作成します。記入後は「記入用紙を取り込む」でマスタに反映できます">登録支援機関概要書を作成</button>
 <label class="sec" style="display:inline-block;cursor:pointer;padding:7px 10px;border:1px solid var(--line);border-radius:8px">記入用紙を取り込む<input id="inf" type="file" accept=".xlsx" hidden></label></div>
 <h2 style="margin-top:18px">入管オンライン一括申請(更新)用データ</h2>
 <p class="note" style="margin:0 0 6px"><a href="https://claude.ai/code/artifact/2a6ff7a2-e089-4983-92a5-42cc40f97b6c" target="_blank" rel="noopener">操作マニュアルを開く</a>(Claude のページが開きます。閲覧には、共有された Claude アカウントでのログインが必要です)</p>
@@ -1405,8 +1405,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     return String(v);
   }
   /* opts: {kinds:['org','rso','wk'](省略=全部), keys:Set(省略=全項目), prefill:{org:data,rso:data,wk:[data...]}(既存の値を入れる)} */
-  /* 特定技能所属機関概要書(opts.doc): 所属機関の全項目を1つの表にする。項目は SCHEMA から自動で拾うので、マスタ項目を増減すると次に作る概要書も変わる。シート名だけ変え、キー列(D列)は記入用紙と同じなので「記入用紙を取り込む」でそのまま読める */
-  const DOCN='特定技能所属機関概要書';
+  /* 特定技能所属機関概要書(opts.doc='org')・登録支援機関概要書(opts.doc='rso'): その機関の全項目を1つの表にする。項目は SCHEMA から自動で拾うので、マスタ項目を増減すると次に作る概要書も変わる。シート名だけ変え、キー列(D列)は記入用紙と同じなので「記入用紙を取り込む」でそのまま読める */
+  const DOCN={org:'特定技能所属機関概要書',rso:'登録支援機関概要書'};
   const dmOf=f=>{ const I=typeof window!=='undefined'?window.IMMI:(typeof global!=='undefined'?global.IMMI:null); return f.t==='dsel'&&I&&I.DM&&I.DM[f.dm]||null; };   /* 上の項目で選択肢が変わる欄(都道府県→市区町村 など) */
   /* 番号の欄(電話・郵便・法人番号など): 数字だけの欄(num)でも金額と違い先頭の0に意味があるので、セルは文字列にし、取り込みでも先頭の0を残す。値は本来の桁数(0=決まっていない) */
   const codeLen=f=>f.t!=='num'?null:/電話番号/.test(f.l)?0:/郵便番号/.test(f.l)?7:/法人番号/.test(f.l)?13:/雇用保険適用事業所番号/.test(f.l)?11:/ED番号/.test(f.l)?7:null;
@@ -1417,8 +1417,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
   async function build(JSZip,SCHEMA,CO,LG,opts){
     opts=opts||{}; const PF=opts.prefill||{};
-    const DOC=!!opts.doc;
-    const SH=select(fields(SCHEMA),opts).map(sp=>DOC?Object.assign({},sp,sp.id==='org'?{name:DOCN,title:DOCN}:{title:DOCN+'(詳細設定。通常は入力不要)'}):sp), lists=[]; const listRef={};
+    const DOC=!!opts.doc, DK=opts.doc==='rso'?'rso':'org', DN=DOCN[DK], RS=DK==='rso', KNM=RS?'登録支援機関':'特定技能所属機関', NMK=RS?'rso_name':'org_name';
+    const must=f=>f.req||(DOC&&RS&&(f.k==='rso_name'||f.reqIf||f.reqDocs));   /* 登録支援機関の必須は「全部委託のとき必須」の項目 */
+    const SH=select(fields(SCHEMA),opts).map(sp=>DOC?Object.assign({},sp,sp.id===DK?{name:DN,title:DN}:{title:DN+'(詳細設定。通常は入力不要)'}):sp), lists=[]; const listRef={};
     const deps=[], depRef={};   /* 連動する選択肢: 非表示シート Lists2 に親の値ごとに1列 */
     const addDep=(f,pr)=>{ const M=dmOf(f); if(!M||!pr) return null; if(!depRef[f.dm]){ const a=deps.length; Object.keys(M).forEach(k=>deps.push([k].concat(M[k]))); depRef[f.dm]=[a,deps.length-1]; }
       const c=colName(depRef[f.dm][0]), e=colName(depRef[f.dm][1]), m='MATCH($B$'+pr+',Lists2!$'+c+'$1:$'+e+'$1,0)-1'; return 'OFFSET(Lists2!$'+c+'$2,0,'+m+',COUNTA(OFFSET(Lists2!$'+c+'$2,0,'+m+',400,1)),1)'; };
@@ -1431,23 +1432,25 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const sheets=[];   /* [name,xml,state] */
 
     /* --- 使い方 --- */
-    const guide=DOC?[DOCN+' 記入方法','',
+    const guide=DOC?([DN+' 記入方法','',
       '■ この表について',
-      '・アプリのマスタ「特定技能所属機関」の項目をすべて載せた表です(作成日 '+(opts.date||'')+'・'+SH.reduce((n,sp)=>n+sp.list.length,0)+'項目)。入管の指定様式ではありません。',
-      '・マスタの項目や登録内容が変わったら、アプリの「特定技能所属機関概要書を作成」で作り直してください。項目の増減と最新の登録内容が反映されます(作成済みのファイルは自動では変わりません)。',
+      '・アプリのマスタ「'+KNM+'」の項目をすべて載せた表です(作成日 '+(opts.date||'')+'・'+SH.reduce((n,sp)=>n+sp.list.length,0)+'項目)。入管の指定様式ではありません。',
+      '・マスタの項目や登録内容が変わったら、アプリの「'+DN+'を作成」で作り直してください。項目の増減と最新の登録内容が反映されます(作成済みのファイルは自動では変わりません)。',
       '','■ 記入のしかた',
-      '1. 「'+DOCN+'」シートの黄色い欄に記入します。1社につき1ファイルです。★は必須です。',
+      '1. 「'+DN+'」シートの黄色い欄に記入します。1機関につき1ファイルです。★は必須です'+(RS?'(支援を全部委託される場合)':'')+'。',
       '2. 選択式の欄は一覧から選びます。複数選べる欄は、右の列の語を「、」で区切って記入します。',
       '3. 日付は 2026/4/1 の形式で記入します。',
       '4. 外国語表記の欄は、分からなければ空欄で構いません。',
+      ]).concat(RS?['5. 「支援体制・支援内容の詳細」は、この登録支援機関が実施する支援の内容です。空欄の項目は、書類では特定技能所属機関側の入力を使います。']:[
       '5. 最初に「支援の実施体制」を選びます。登録支援機関に全部委託する場合、「支援体制」「支援内容の詳細」は空欄で構いません(登録支援機関側の情報を使います)。',
-      '6. 「機関_詳細設定」シートは、支援の項目ごとに担当者などを変える場合だけ記入します。',
+      '6. 「機関_詳細設定」シートは、支援の項目ごとに担当者などを変える場合だけ記入します。'],[
       '','■ マスタへの取り込み',
       '1. 記入したファイルを保存し、アプリの「記入用紙を取り込む」で選びます。',
-      '2. 「受入機関名」が同じ機関があれば更新、なければ新規作成になります。確認画面で内容を見てから「取り込む」を押します。',
+      '2. 「'+(RS?'氏名又は名称':'受入機関名')+'」が同じ機関があれば更新、なければ新規作成になります。確認画面で内容を見てから「取り込む」を押します。',
       '・空欄の項目は、マスタの既存の値を変更しません(空欄で消すことはできません)。',
-      '・機関名そのものを変えるときは、アプリで直接変更してください(この表で変えると新規作成になります)。',
-      '・行の追加・削除や、シート名・非表示のD列の変更はしないでください。']
+      '・'+(RS?'名称':'機関名')+'そのものを変えるときは、アプリで直接変更してください(この表で変えると新規作成になります)。',
+      ...(RS?['・新しく登録した登録支援機関は、アプリの画面上部で、委託元の特定技能所属機関ごとに選ぶと紐づきます(取り込みの確認画面で、選択中の所属機関に紐づけることもできます)。']:[]),
+      '・行の追加・削除や、シート名・非表示のD列の変更はしないでください。'])
       :['特定技能 入管書類作成システム マスタ記入用紙','',
       '■ 使い方',
       '1. 各シートの黄色い欄に記入します。「機関・事業所」「登録支援機関」は1件ずつの縦型、「外国人」は1行に1人の横型です。',
@@ -1477,14 +1480,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const dvs=[];
       if(sp.vert){   /* 縦型 */
         const rows=['<row r="1" ht="24" customHeight="1">'+cs('A1',sp.title,S.title)+'</row>',
-          '<row r="2" ht="30" customHeight="1">'+cs('A2',DOC?'作成日: '+(opts.date||'')+'　'+(((PF.org||{}).org_name)?'対象: '+PF.org.org_name+'(登録済みの内容を記載)':'記入用(空欄)')+'　黄色い欄に記入してください。★は必須です。':'黄色い欄に記入してください。空欄の項目は、取り込み時にマスタの既存の値を変更しません。★は必須です。',S.note)+'</row>',
+          '<row r="2" ht="30" customHeight="1">'+cs('A2',DOC?'作成日: '+(opts.date||'')+'　'+(((PF[DK]||{})[NMK])?'対象: '+PF[DK][NMK]+'(登録済みの内容を記載)':'記入用(空欄)')+'　黄色い欄に記入してください。★は必須です。':'黄色い欄に記入してください。空欄の項目は、取り込み時にマスタの既存の値を変更しません。★は必須です。',S.note)+'</row>',
           '<row r="3">'+cs('A3','項目',S.hdr)+cs('B3','記入欄',S.hdr)+cs('C3','入力方法・例',S.hdr)+cs('D3','キー',S.hdr)+'</row>'];
         let r=3, lastG=''; const rowOf={}, lab={}; sp.list.forEach(({f})=>lab[f.k]=f.l);
         sp.list.forEach(({g,f})=>{
           if(g!==lastG){ r++; rows.push('<row r="'+r+'">'+cs('A'+r,g,S.band)+cs('B'+r,'',S.band)+cs('C'+r,'',S.band)+'</row>'); lastG=g; }
-          r++; rowOf[f.k]=r; const vt=valText(f,(PF[sp.kind]||{})[f.k],CO,LG), la=(f.req?'★ ':'')+f.l, hi=DOC?hintDoc(f.pk?Object.assign({pl:lab[f.pk]},f):f):hintOf(f,CO,LG);
+          r++; rowOf[f.k]=r; const vt=valText(f,(PF[sp.kind]||{})[f.k],CO,LG), la=(must(f)?'★ ':'')+f.l, hi=DOC?hintDoc(f.pk?Object.assign({pl:lab[f.pk]},f):f):hintOf(f,CO,LG);
           const ht=DOC?' ht="'+Math.max(18,5+14*Math.max(lines(la,42),lines(vt,40),lines(hi,56)))+'" customHeight="1"':'';
-          rows.push('<row r="'+r+'"'+ht+'>'+cs('A'+r,la,f.req?S.labelReq:S.label)+cs('B'+r,vt,inStyle(f))+cs('C'+r,hi,S.hint)+cs('D'+r,f.k,S.key)+'</row>');
+          rows.push('<row r="'+r+'"'+ht+'>'+cs('A'+r,la,must(f)?S.labelReq:S.label)+cs('B'+r,vt,inStyle(f))+cs('C'+r,hi,S.hint)+cs('D'+r,f.k,S.key)+'</row>');
           const ref=DOC&&f.t==='dsel'?addDep(f,rowOf[f.pk]):addList(f.k,f); if(ref) dvs.push(dv('B'+r,ref)); });
         sheets.push([sp.name,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet '+NS+'><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="46" customWidth="1"/><col min="2" max="2" width="44" customWidth="1"/><col min="3" max="3" width="56" customWidth="1"/><col min="4" max="4" width="14" hidden="1" customWidth="1"/></cols><sheetData>'+rows.join('')+'</sheetData>'+(DOC?'<mergeCells count="1"><mergeCell ref="A2:C2"/></mergeCells>':'')+(dvs.length?'<dataValidations count="'+dvs.length+'">'+dvs.join('')+'</dataValidations>':'')+tail+'<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>'+(DOC?'<headerFooter><oddFooter>&amp;C&amp;P / &amp;N</oddFooter></headerFooter><ignoredErrors><ignoredError sqref="B4:B'+r+'" numberStoredAsText="1"/></ignoredErrors>':'')+'</worksheet>','']);
       } else {   /* 横型(1行1人)。詳細設定シートは先頭に氏名・生年月日の照合列を置く */
@@ -1582,7 +1585,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   /* 記入済みの用紙 → {org,rso:{data,issues}|null, workers:[{row,data,issues}], issues:[]} */
   async function parse(JSZip,bytes,SCHEMA,CO,LG){
     const SH=fields(SCHEMA), sh=await readSheets(JSZip,bytes), res={org:null,rso:null,workers:[],issues:[]};
-    if(sh[DOCN]&&!sh['機関・事業所']){ sh['機関・事業所']=sh[DOCN]; SH.filter(sp=>sp.id==='org').forEach(sp=>sp.show=DOCN); }   /* 特定技能所属機関概要書 */
+    SH.forEach(sp=>{ const dn=DOCN[sp.id]; if(dn&&sh[dn]&&!sh[sp.name]){ sh[sp.name]=sh[dn]; sp.show=dn; } });   /* 特定技能所属機関概要書・登録支援機関概要書 */
     if(!SH.some(sp=>sh[sp.name])) throw new Error('この記入用紙の形式ではありません(「機関・事業所」「外国人」などのシートがありません)');
     const vert=(sp,into)=>{ const so=sh[sp.name]; if(!so) return; const fm={}; sp.list.forEach(x=>fm[x.f.k]=x.f); const t=into||{data:{},issues:[]};
       Object.keys(so).forEach(r=>{ const row=so[r]; const k=row[3]&&row[3].s; if(!k||!fm[k]) return; const c=row[1]; if(!c) return;
@@ -3516,18 +3519,19 @@ function showMaker(){
     try{ const b=await Intake.build(JSZip,SCHEMA,COUNTRIES,LANGS,{kinds,keys,prefill:pf}); ov.remove(); dl('マスタ記入用紙.xlsx',b); }catch(e){ alert('記入用紙を作成できませんでした: '+e.message); }
   };
 }
-/* 特定技能所属機関概要書(Excel): 所属機関の全項目の表。空欄の用紙か、登録済みの内容入りかを選んで作る */
-function showOrgDoc(){
-  const os=Object.values(S.orgs).sort((a,b)=>String(a.data.org_name||'').localeCompare(String(b.data.org_name||''),'ja')), co=curOrg();
-  const n=Intake.fields(SCHEMA).filter(sp=>sp.kind==='org').reduce((a,sp)=>a+sp.list.length,0);
+/* 特定技能所属機関概要書・登録支援機関概要書(Excel): その機関の全項目の表。空欄の用紙か、登録済みの内容入りかを選んで作る */
+function showOrgDoc(kind){
+  const R=kind==='rso', KN=R?'登録支援機関':'特定技能所属機関', nk=R?'rso_name':'org_name', DN=Intake.DOCN[kind], ST=R?S.rsos:S.orgs, co=R?curRso():curOrg();
+  const os=Object.values(ST).sort((a,b)=>String(a.data[nk]||'').localeCompare(String(b.data[nk]||''),'ja'));
+  const n=Intake.fields(SCHEMA).filter(sp=>sp.kind===kind).reduce((a,sp)=>a+sp.list.length,0);
   const ov=document.createElement('div'); ov.className='ovl';
-  ov.innerHTML='<div class="dlg"><h3>特定技能所属機関概要書(Excel)を作成</h3><p class="note" style="margin:0 12px 6px">マスタの「特定技能所属機関」の全項目('+n+'項目)を載せた表です。マスタの項目や登録内容が変わったら、作り直すと最新になります。記入後は「記入用紙を取り込む」でマスタに反映できます。</p>'
-    +'<div class="row" style="margin:0 12px 8px"><select id="odsel" style="flex:1;min-width:200px"><option value="">空欄の用紙(新しい機関に記入してもらう)</option>'+os.map(o=>'<option value="'+hx(o.id)+'"'+(co&&co.id===o.id?' selected':'')+'>登録済みの内容入り: '+hx(o.data.org_name||'(機関名未入力)')+'</option>').join('')+'</select></div>'
+  ov.innerHTML='<div class="dlg"><h3>'+DN+'(Excel)を作成</h3><p class="note" style="margin:0 12px 6px">マスタの「'+KN+'」の全項目('+n+'項目)を載せた表です。マスタの項目や登録内容が変わったら、作り直すと最新になります。記入後は「記入用紙を取り込む」でマスタに反映できます。</p>'
+    +'<div class="row" style="margin:0 12px 8px"><select id="odsel" style="flex:1;min-width:200px"><option value="">空欄の用紙(新しい機関に記入してもらう)</option>'+os.map(o=>'<option value="'+hx(o.id)+'"'+(co&&co.id===o.id?' selected':'')+'>登録済みの内容入り: '+hx(o.data[nk]||'(名称未入力)')+'</option>').join('')+'</select></div>'
     +'<div class="row"><button class="pri" id="odok">作成</button><button class="sec" id="odno">キャンセル</button></div></div>';
   document.body.appendChild(ov); $('#odno',ov).onclick=()=>ov.remove();
-  $('#odok',ov).onclick=async()=>{ const o=S.orgs[$('#odsel',ov).value], t=new Date(), nm=o&&String(o.data.org_name||'').trim();
-    try{ const b=await Intake.build(JSZip,SCHEMA,COUNTRIES,LANGS,{kinds:['org'],doc:1,date:t.getFullYear()+'/'+(t.getMonth()+1)+'/'+t.getDate(),prefill:o?{org:o.data}:{}}); ov.remove(); dl(Intake.DOCN+(nm?'_'+fnSafe(nm):'')+'.xlsx',b); }
-    catch(e){ alert('特定技能所属機関概要書を作成できませんでした: '+e.message); } };
+  $('#odok',ov).onclick=async()=>{ const o=ST[$('#odsel',ov).value], t=new Date(), nm=o&&String(o.data[nk]||'').trim();
+    try{ const b=await Intake.build(JSZip,SCHEMA,COUNTRIES,LANGS,{kinds:[kind],doc:kind,date:t.getFullYear()+'/'+(t.getMonth()+1)+'/'+t.getDate(),prefill:o?{[kind]:o.data}:{}}); ov.remove(); dl(DN+(nm?'_'+fnSafe(nm):'')+'.xlsx',b); }
+    catch(e){ alert(DN+'を作成できませんでした: '+e.message); } };
 }
 function diffOf(old,nw){ const o=[]; Object.keys(nw).forEach(k=>{ const a=old[k], b=nw[k]; if(JSON.stringify(a===undefined?'':a)!==JSON.stringify(b)) o.push({k,old:a,nw:b}); }); return o; }
 function planIntake(r){
@@ -3560,6 +3564,7 @@ const chosen=x=>{ const o={}; (x.diff||[]).forEach(e=>{ if(e.on!==false) o[e.k]=
 function applyIntake(P){
   let org=null, first=null, rso=null;
   if(P.rso){ const d=chosen(P.rso); if(Object.keys(d).length){ if(P.rso.rec){ rso=P.rso.rec; Object.assign(rso.data,d); } else rso=mk('rso',d); touch('rso',rso); } else rso=P.rso.rec; }
+  if(P.linkCur&&rso){ const o=curOrg(); if(o){ o.link=rso.id; touch('org',o); } }
   if(P.org){ const d=chosen(P.org); if(Object.keys(d).length){ if(P.org.rec){ org=P.org.rec; Object.assign(org.data,d); } else org=mk('org',d); } else org=P.org.rec;
     if(org){ if(rso) org.link=rso.id; touch('org',org); } }
   P.workers.forEach(x=>{ if(x.skip) return; const d=chosen(x); if(!Object.keys(d).length) return; let w=x.rec;
@@ -3575,7 +3580,9 @@ function showIntake(P,done){
   const row=(d,ri)=>d.diff.length?'<table class="idf"><tr><th><input type="checkbox" class="rall" data-r="'+ri+'" checked title="この件の全項目を選択/解除"></th><th>項目</th><th>変更前</th><th>変更後</th></tr>'+d.diff.map((e,i)=>'<tr><td><input type="checkbox" class="ick" data-r="'+ri+'" data-i="'+i+'" checked></td><td>'+hx((FLD[e.k]||{}).l||e.k)+'</td><td>'+hx(showVal(e.k,e.old))+'</td><td>'+hx(showVal(e.k,e.nw))+'</td></tr>').join('')+'</table>':'<p class="note">変更はありません</p>';
   const iss=l=>l&&l.length?'<ul class="iss">'+l.map(i=>'<li>'+(i.sheet?'「'+hx(i.sheet)+'」':'')+(i.row?i.row+'行目 ':'')+hx(i.label||'')+': '+hx(i.msg)+'(この欄は取り込みません)</li>').join('')+'</ul>':'';
   let h='<h3>記入用紙の取り込み内容の確認</h3><p class="note" style="margin:0 12px 6px">反映する項目にチェックしてください(初期状態はすべてチェック済み。外した項目は取り込みません)。</p>'+P.notes.map(n=>'<p class="warn">'+hx(n)+'</p>').join('');
-  if(P.rso){ const ri=add(P.rso); h+='<details open><summary><b>登録支援機関</b> 「'+hx(P.rso.data.rso_name)+'」 '+(P.rso.isNew?'<span class="tag n">新規作成</span>':'<span class="tag u">更新('+P.rso.diff.length+'項目)</span>')+(P.org?' <span class="note">所属機関「'+hx(P.org.data.org_name)+'」の登録支援機関として紐づけます</span>':'')+'</summary>'+iss(P.rso.issues)+row(P.rso,ri)+'</details>'; }
+  if(P.rso){ const ri=add(P.rso); h+='<details open><summary><b>登録支援機関</b> 「'+hx(P.rso.data.rso_name)+'」 '+(P.rso.isNew?'<span class="tag n">新規作成</span>':'<span class="tag u">更新('+P.rso.diff.length+'項目)</span>')+(P.org?' <span class="note">所属機関「'+hx(P.org.data.org_name)+'」の登録支援機関として紐づけます</span>':'')+'</summary>'+iss(P.rso.issues)+row(P.rso,ri)
+    +(()=>{ const o=P.org?null:curOrg(); if(!o||(P.rso.rec&&o.link===P.rso.rec.id)) return ''; const ol=o.link&&S.rsos[o.link];
+      return '<p style="margin:6px 12px"><label class="opt"><input type="checkbox" id="ilk"'+(!ol&&o.data.sp_out==='rso'?' checked':'')+'> 選択中の所属機関「'+hx(o.data.org_name||'(機関名未入力)')+'」の登録支援機関として紐づける'+(ol?'(現在の「'+hx(ol.data.rso_name||'(名称未入力)')+'」から切り替わります)':'')+'</label></p>'; })()+'</details>'; }
   if(P.org){ const ri=add(P.org); h+='<details open><summary><b>機関・事業所</b> 「'+hx(P.org.data.org_name)+'」 '+(P.org.isNew?'<span class="tag n">新規作成</span>':'<span class="tag u">更新('+P.org.diff.length+'項目)</span>')+'</summary>'+iss(P.org.issues)+row(P.org,ri)+'</details>'; }
   P.workers.forEach(x=>{ const ri=x.skip?-1:add(x); h+='<details'+(P.workers.length<=3?' open':'')+'><summary><b>外国人</b> '+x.row+'行目 「'+hx(x.data?x.data.wk_name:'')+'」 '+(x.skip?'<span class="tag s">取り込まない</span>':x.isNew?'<span class="tag n">新規作成</span>':'<span class="tag u">更新('+x.diff.length+'項目)</span>')+(x.dup?' <span class="warn">同名の既存データが複数あります。先頭の1件を更新します</span>':'')+'</summary>'
     +(x.skip?'<p class="warn">'+hx(x.skip)+'</p>':'<p class="note">所属機関: '+(x.linkName?hx(x.linkName):'(変更しない)')+'</p>')+iss(x.issues)+(x.skip?'':row(x,ri))+'</details>'; });
@@ -3584,7 +3591,7 @@ function showIntake(P,done){
   const ov=document.createElement('div'); ov.className='ovl'; ov.innerHTML='<div class="dlg">'+h+'</div>'; document.body.appendChild(ov);
   $$('.rall',ov).forEach(c=>c.onchange=()=>$$('.ick[data-r="'+c.dataset.r+'"]',ov).forEach(i=>i.checked=c.checked));
   $('#ino',ov).onclick=()=>ov.remove();
-  $('#iok',ov).onclick=()=>{ $$('.ick',ov).forEach(c=>{ recs[+c.dataset.r].diff[+c.dataset.i].on=c.checked; }); ov.remove(); done(); };
+  $('#iok',ov).onclick=()=>{ $$('.ick',ov).forEach(c=>{ recs[+c.dataset.r].diff[+c.dataset.i].on=c.checked; }); const lk=$('#ilk',ov); P.linkCur=!!(lk&&lk.checked); ov.remove(); done(); };
 }
 async function importIntake(file){
   try{ const r=await Intake.parse(JSZip,new Uint8Array(await file.arrayBuffer()),SCHEMA,COUNTRIES,LANGS); const P=planIntake(r); showIntake(P,()=>applyIntake(P)); }
@@ -3641,7 +3648,7 @@ function init(){
   { const cb=$('#crmbtn'); if(cb) cb.onclick=()=>CRM.board(); }
   $('#gen-zip').onclick=()=>gen(true); $('#gen-each').onclick=()=>gen(false); { const gd=$('#gen-dir'); if(gd){ gd.hidden=!window.showDirectoryPicker; gd.onclick=()=>gen('dir'); } }
   $('#exp').onclick=exportAll; { const sb=$('#shr'); if(sb){ if(canShareFile()){ sb.hidden=false; sb.onclick=shareAll; } } } showBk();
-  $('#mkin').onclick=showMaker; $('#mkorgdoc').onclick=showOrgDoc; $('#inf').onchange=e=>{ const f=e.target.files[0]; if(f) importIntake(f); e.target.value=''; }; { const ii=$('#imxin'); if(ii) ii.onchange=e=>{ const f=e.target.files[0]; if(f) IMI.load(f); e.target.value=''; }; }
+  $('#mkin').onclick=showMaker; $('#mkorgdoc').onclick=()=>showOrgDoc('org'); $('#mkrsodoc').onclick=()=>showOrgDoc('rso'); $('#inf').onchange=e=>{ const f=e.target.files[0]; if(f) importIntake(f); e.target.value=''; }; { const ii=$('#imxin'); if(ii) ii.onchange=e=>{ const f=e.target.files[0]; if(f) IMI.load(f); e.target.value=''; }; }
   $('#imp').onchange=e=>{ const f=e.target.files[0]; if(!f)return; const r=new FileReader(); r.onload=()=>{ try{ const jj=JSON.parse(r.result); if(jj&&jj.v===2) showImport(jj); else { importAll(jj); renderAll(); } }catch(err){alert('読み込めませんでした: '+err.message);} e.target.value=''; }; r.readAsText(f); };
   window.addEventListener('focus',()=>{ if(B.dir&&Date.now()-B.lastSync>15000) syncDir(false); });
   document.addEventListener('visibilitychange',()=>{ if(document.hidden){ if(allRecs().some(([k,r])=>r._dirty)) flush(); } else if(B.dir&&Date.now()-B.lastSync>15000) syncDir(false); });
