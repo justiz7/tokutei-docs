@@ -1370,6 +1370,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     if(o) return '一覧から選択(空欄=変更しない)';
     if(f.t==='date') return '日付(例 2026/4/1)'+(f.ph?'':'');
     if(f.t==='month') return '月(例 2026/4)';
+    if(codeLen(f)!==null) return '数字のみ(ハイフンなし。先頭の0も入力)';
     if(f.t==='num') return '数字のみ(円・時間など)'+(f.ph?' 例 '+f.ph:'');
     return f.ph?'例: '+f.ph:'自由記入';
   }
@@ -1389,7 +1390,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
    +'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
   const cs=(ref,txt,st)=>txt===''||txt==null?'<c r="'+ref+'" s="'+st+'"/>':'<c r="'+ref+'" s="'+st+'" t="inlineStr"><is><t xml:space="preserve">'+esc(txt)+'</t></is></c>';
-  const inStyle=f=>f.t==='date'?S.inDate:f.t==='month'?S.inMonth:f.t==='num'?S.inNum:S.inText;
+  const inStyle=f=>f.t==='date'?S.inDate:f.t==='month'?S.inMonth:f.t==='num'&&codeLen(f)===null?S.inNum:S.inText;
   const widthOf=f=>f.big||f.w>=5?42:f.t==='date'||f.t==='month'?13:f.t==='num'?13:(f.w>=4?30:f.w===3?24:f.w===2?18:14);
   const NS='xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 
@@ -1407,6 +1408,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   /* 特定技能所属機関概要書(opts.doc): 所属機関の全項目を1つの表にする。項目は SCHEMA から自動で拾うので、マスタ項目を増減すると次に作る概要書も変わる。シート名だけ変え、キー列(D列)は記入用紙と同じなので「記入用紙を取り込む」でそのまま読める */
   const DOCN='特定技能所属機関概要書';
   const dmOf=f=>{ const I=typeof window!=='undefined'?window.IMMI:(typeof global!=='undefined'?global.IMMI:null); return f.t==='dsel'&&I&&I.DM&&I.DM[f.dm]||null; };   /* 上の項目で選択肢が変わる欄(都道府県→市区町村 など) */
+  /* 番号の欄(電話・郵便・法人番号など): 数字だけの欄(num)でも金額と違い先頭の0に意味があるので、セルは文字列にし、取り込みでも先頭の0を残す。値は本来の桁数(0=決まっていない) */
+  const codeLen=f=>f.t!=='num'?null:/電話番号/.test(f.l)?0:/郵便番号/.test(f.l)?7:/法人番号/.test(f.l)?13:/雇用保険適用事業所番号/.test(f.l)?11:/ED番号/.test(f.l)?7:null;
   const FORCE={org:['org_name'],rso:['rso_name'],wk:['wk_name','wk_dob']};
   function select(SH,opts){
     opts=opts||{}; const kinds=opts.kinds, keys=opts.keys;
@@ -1483,7 +1486,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           const ht=DOC?' ht="'+Math.max(18,5+14*Math.max(lines(la,42),lines(vt,40),lines(hi,56)))+'" customHeight="1"':'';
           rows.push('<row r="'+r+'"'+ht+'>'+cs('A'+r,la,f.req?S.labelReq:S.label)+cs('B'+r,vt,inStyle(f))+cs('C'+r,hi,S.hint)+cs('D'+r,f.k,S.key)+'</row>');
           const ref=DOC&&f.t==='dsel'?addDep(f,rowOf[f.pk]):addList(f.k,f); if(ref) dvs.push(dv('B'+r,ref)); });
-        sheets.push([sp.name,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet '+NS+'><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="46" customWidth="1"/><col min="2" max="2" width="44" customWidth="1"/><col min="3" max="3" width="56" customWidth="1"/><col min="4" max="4" width="14" hidden="1" customWidth="1"/></cols><sheetData>'+rows.join('')+'</sheetData>'+(DOC?'<mergeCells count="1"><mergeCell ref="A2:C2"/></mergeCells>':'')+(dvs.length?'<dataValidations count="'+dvs.length+'">'+dvs.join('')+'</dataValidations>':'')+tail+'<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>'+(DOC?'<headerFooter><oddFooter>&amp;C&amp;P / &amp;N</oddFooter></headerFooter>':'')+'</worksheet>','']);
+        sheets.push([sp.name,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet '+NS+'><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="46" customWidth="1"/><col min="2" max="2" width="44" customWidth="1"/><col min="3" max="3" width="56" customWidth="1"/><col min="4" max="4" width="14" hidden="1" customWidth="1"/></cols><sheetData>'+rows.join('')+'</sheetData>'+(DOC?'<mergeCells count="1"><mergeCell ref="A2:C2"/></mergeCells>':'')+(dvs.length?'<dataValidations count="'+dvs.length+'">'+dvs.join('')+'</dataValidations>':'')+tail+'<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>'+(DOC?'<headerFooter><oddFooter>&amp;C&amp;P / &amp;N</oddFooter></headerFooter><ignoredErrors><ignoredError sqref="B4:B'+r+'" numberStoredAsText="1"/></ignoredErrors>':'')+'</worksheet>','']);
       } else {   /* 横型(1行1人)。詳細設定シートは先頭に氏名・生年月日の照合列を置く */
         const ids=sp.det?[{g:'照合用',f:{k:'wk_name',l:'氏名(「外国人」シートと同じに)',t:'text',w:3,req:1}},{g:'照合用',f:{k:'wk_dob',l:'生年月日(「外国人」シートと同じに)',t:'date',w:2}}]:[];
         const L2=ids.concat(sp.list), rg=[],rl=[],rk=[],rh=[],wdv=[]; let lg='';
@@ -1563,6 +1566,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const raw=cell.s.trim(); if(raw==='') return {};
     if(f.t==='date'){ const v=toISO(cell); return v?{v}:{err:'日付として読めません(「'+raw+'」)'}; }
     if(f.t==='month'){ const v=toMonth(cell); return v?{v}:{err:'年月として読めません(「'+raw+'」)'}; }
+    const cl=codeLen(f);
+    if(cl!==null){ let t=FW(raw).replace(/[\s\-‐‑–—−ー()]/g,''); if(!/^\d+$/.test(t)) return {err:'数字として読めません(「'+raw+'」)'};
+      if(cell.n!==null){ if(cl===0){ if(t[0]!=='0'&&(t.length===9||t.length===10)) t='0'+t; } else if(t.length<cl&&t.length>=cl-2) t=t.padStart(cl,'0'); }   /* 数値のセル(以前の用紙)で先頭の0が消えたものを補う */
+      return {v:t}; }
     if(f.t==='num'){ const t=FW(raw).replace(/[,\s円¥￥]/g,''); return /^-?\d+(\.\d+)?$/.test(t)?{v:t.replace(/^(-?)0+(?=\d)/,'$1')}:{err:'数字として読めません(「'+raw+'」)'}; }
     const o=optsOf(f,CO,LG), dm=dmOf(f);
     if(dm){ for(const k of Object.keys(dm)){ const h=dm[k].find(x=>norm(x)===norm(raw)); if(h) return {v:h}; } return {err:'選択肢にありません(「'+raw+'」)'}; }
